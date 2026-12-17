@@ -6,8 +6,24 @@ from django.conf import settings
 from django.http import HttpResponse
 from documents import views as v
 from documents import lifecycle as life
+from workflows import views as forms
 
 urlpatterns = [
+    path("forms/", forms.index, name="forms"),
+    path("forms/templates/new/", forms.template_new, name="form-template"),
+    path("forms/new/<uuid:template_id>/", forms.create, name="form-create"),
+    path("forms/import/", forms.import_dxl, name="dxl-import"),
+    path("forms/<uuid:pk>/", forms.detail, name="form-detail"),
+    path("forms/<uuid:pk>/state/", forms.state, name="form-state"),
+    path("forms/<uuid:pk>/cells/<str:key>/", forms.cell, name="form-cell"),
+    path("forms/<uuid:pk>/transition/", forms.transition, name="form-transition"),
+    path("forms/<uuid:pk>/drop/", forms.drop, name="form-drop"),
+    path("forms/<uuid:pk>/assign/", forms.assign, name="form-assign"),
+    path("forms/<uuid:pk>/participants/", forms.participants, name="form-participants"),
+    path("forms/<uuid:pk>/attachments/", forms.upload_attachment, name="form-attachment"),
+    path("attachments/<uuid:pk>/", forms.attachment, name="attachment-view"),
+    path("attachments/<uuid:pk>/pages/<int:number>/", forms.page, name="attachment-page"),
+    path("attachments/<uuid:pk>/original/", forms.original_denied),
     path("health/", lambda request: HttpResponse("ok")),
     path("admin/", admin.site.urls),
     path("login/", auth.LoginView.as_view(template_name="login.html"), name="login"),

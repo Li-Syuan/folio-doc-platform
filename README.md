@@ -1,8 +1,10 @@
 # Folio · 企業文件工作空間
 
-Local-first document management with Django, PostgreSQL, ONLYOFFICE and Ollama.
+Notes/DXL forms and document management with Django, Oracle Free, ONLYOFFICE and Ollama.
 
-繁體中文的本機文件管理 MVP：實際帳號、部門閱讀權限、個人編輯／下載授權、版本紀錄、Office 協作及本機 AI 問答。
+繁體中文的企業表單與文件 MVP：Notes DXL 匯入、固定版型開單、每格單人編輯、依序簽核、具名浮水印附件、Oracle、版本與備份，以及本機 AI 問答。
+
+需求以 [20 年產品需求基準](docs/REQUIREMENTS.md) 為準。操作見 [表單與附件](docs/FORMS.md)、[Oracle／內網部署](docs/ORACLE-LAN.md)、[公司 agent 交接](docs/AGENT-HANDOFF.md)。
 
 ## 快速開始（Windows / PowerShell 7）
 
@@ -14,7 +16,7 @@ pwsh -File scripts/setup.ps1
 
 開啟 <http://localhost:8000>。初始帳號為 `admin`、`reader`，隨機密碼保存在本機 `.credentials.local`，請用文字編輯器開啟。`reader` 只能讀取研發中心文件，不能下載或編輯。管理介面為 `/admin/`。
 
-第一次需下載數 GB 的映像及約 1 GB 的模型，啟動可能需數分鐘。建議 Docker 至少配置 8 GB RAM。AI 預設使用 CPU，小型模型品質有限；可在 `.env` 更換 `AI_MODEL` 並下載對應 Ollama 模型。
+第一次需下載數 GB 的映像及約 1 GB 的模型，啟動可能需數分鐘。建議 Docker 至少配置 12 GB RAM。AI 預設使用 CPU，小型模型品質有限；可在 `.env` 更換 `AI_MODEL` 並下載對應 Ollama 模型。
 
 ### Linux / macOS
 
@@ -26,6 +28,12 @@ docker compose exec ollama ollama pull qwen2.5:1.5b
 ```
 
 ## 已實作
+
+- Notes DXL 安全匯入、來源與 UNID 保留、固定表單版型與欄位權限。
+- 每格單一連線租約、不同格並行、手動中斷、閒置提醒與 30 分鐘伺服器期限。
+- 表單依序會簽、變更後重新簽核、核准鎖定與 hash-chain 稽核。
+- Office／PDF 附件隔離轉圖、個人浮水印、原始檔拒絕下載。
+- Oracle 預設部署、可選 LAN HTTPS、20 年資料保留／年度快照與 agent 交接規格。
 
 - 帳號登入／登出、Django 管理後台、部門及成員管理。
 - 上傳 DOCX、XLSX、PPTX、PDF、TXT、MD（25 MB 上限）；名稱搜尋與部門篩選。
@@ -47,7 +55,7 @@ docker compose exec ollama ollama pull qwen2.5:1.5b
 - **審批工作台**：固定版本送審，由指定的另一位成員核准／退回，支援撤回與稽核；送審期間暫停編輯。
 - **版本差異**：從文件歷史選擇兩個版本，比較文字、Excel 儲存格與公式、投影片內容。
 - **暫存草稿**：私人草稿、文字自動暫存、衝突保護，存成正式文件後保留版本。
-- **備份與排程**（管理員）：每天備份、保留 7 份；每小時清理超過 7 天未更新的暫存草稿。正式文件及歷史版本不因年齡刪除。
+- **備份與排程**（管理員）：每天備份、日常保留 7 份，另保留年度及還原前 20 年封存；每小時清理超過 7 天未更新的暫存草稿。正式文件及歷史版本不因年齡刪除。
 - 可手動備份、調整排程、下載備份與還原整個工作空間；還原前自動建立救援備份，檔案校驗與資料庫交易保護原資料。
 
 操作規則、限制、備份範圍與隔離還原演練見 [生命週期與維護說明](docs/LIFECYCLE.md)。
@@ -62,21 +70,21 @@ docker compose exec ollama ollama pull qwen2.5:1.5b
 ## 架構
 
 ```text
-Browser → Django / Waitress :8000 → PostgreSQL
+Browser → Django / Waitress :8000 → Oracle Free
                    │             → 私有版本檔案
                    ├─ JWT → ONLYOFFICE :8082
                    └─ 檢索可讀文字 → Ollama（內部網路）
 ```
 
-Web 與 Office 連接埠只綁定 `127.0.0.1`；資料庫及 Ollama 不對主機公開。容器間經 Compose 私有網路連接。`ALLOW_PRIVATE_IP_ADDRESS` 僅為 ONLYOFFICE 連到 `web` 容器而啟用。
+Web 與 Office 連接埠只綁定 `127.0.0.1`；Oracle 1521 僅綁 loopback，Ollama 不對主機公開。容器間經 Compose 私有網路連接。`ALLOW_PRIVATE_IP_ADDRESS` 僅為 ONLYOFFICE 連到 `web` 容器而啟用。
 
 ## 已知限制與部署邊界
 
-這是本機 MVP，尚未經正式企業資安驗收。不要直接當成網際網路服務部署。
+這是可部署內網 HTTPS 的 MVP，尚未經正式企業資安驗收。不要直接當成網際網路服務部署。
 
 - 網頁內容一旦可讀，無法可靠防止截圖、拍照、開發工具擷取或複製。浮水印與 Office 選單限制僅是操作提示與嚇阻，並非 DRM。此版本沒有端點 DLP、VDI 或不可移除浮水印。
-- 本機 HTTP cookie 未設 Secure；正式部署需 HTTPS、反向代理、SSO/MFA、登入限流、備份、惡意檔掃描、權限審查與監控。
-- 未整合 AD/LDAP、OCR、語意向量搜尋、非同步索引、多階段審批、跨企業租戶隔離與防竄改稽核儲存。
+- 預設本機模式 HTTP cookie 未設 Secure；LAN overlay 會啟用 Secure cookies 與 HTTPS。正式部署另需公司 CA、反向代理、SSO/MFA、登入限流、備份、惡意檔掃描、權限審查與監控。
+- 表單已有依序多階段簽核；未整合 AD/LDAP、OCR、語意向量搜尋、非同步索引、跨企業租戶隔離與外部不可改寫稽核儲存。
 - AI 使用簡易關鍵字段落檢索（最多 300 份可讀文件、每份前 60,000 字），並非完整企業 RAG。擷取文字最多 200,000 字；PDF 最多 100 頁；試算表每張表最多 2,000 列／50 欄。
 - AI 不會執行工具；生成內容仍可能出錯或受文件提示注入影響，請核對來源。
 - Office 共編期間，上傳替換及還原會被拒絕（409）。關閉全部編輯器、等待平台回存完成後才可操作。
@@ -84,7 +92,7 @@ Web 與 Office 連接埠只綁定 `127.0.0.1`；資料庫及 Ollama 不對主機
 - 平台授權表單撤銷編輯時會要求中斷現有編輯。直接使用 Django admin 改權限／停用帳號不保證即時中斷既有 Office session，應先用文件頁中斷。到期／撤權不會收回瀏覽器已載入內容。
 - callback 按文件工作階段處理，允許接收先前已授權工作階段的最後回存；不因最後離開者或被中斷者的登入狀態而遺失其他人的共編成果。
 - 線上名單依 Office 回呼更新，介面每 5 秒刷新，並非每個瀏覽器分頁的精確連線清單。
-- SQLite 僅供本機開發測試。Compose 使用 PostgreSQL 的 row lock 序列化版本更新。
+- SQLite 僅供本機開發測試。Compose 使用 Oracle 的 row lock 序列化版本更新。
 - 檔案儲存與資料庫不是同一交易，寫入失敗可能留下未引用檔案；正式環境需清理與一致性備份策略。
 
 ## 維護
@@ -97,7 +105,7 @@ docker compose stop
 docker compose up -d
 ```
 
-資料保存在 named volumes；`docker compose down` 保留資料，**不要使用 `down -v`，除非確定要清除全部資料**。升級前請同時備份 PostgreSQL 與 `documents` volume。
+資料保存在 named volumes；`docker compose down` 保留資料，**不要使用 `down -v`，除非確定要清除全部資料**。升級前請同時備份 Oracle、`oracle_documents`、附件原始檔、`backups` 與 gateway CA；舊 PostgreSQL／documents 卷只用於遷移回復。
 
 ## 開發測試
 
@@ -111,6 +119,6 @@ node --test scripts/office-idle.test.cjs
 
 ## 授權
 
-Folio 自有程式碼採 MIT。ONLYOFFICE Document Server、Ollama、PostgreSQL 與模型分別遵循其上游授權，並未重新授權為 MIT。ONLYOFFICE Community Edition 的 AGPL 條件、品牌及連線限制請參考上游；對外商業部署前自行評估相應授權。
+Folio 自有程式碼採 MIT。Oracle Free、LibreOffice、Poppler、ONLYOFFICE Document Server、Ollama、PostgreSQL 與模型分別遵循其上游授權，並未重新授權為 MIT。ONLYOFFICE Community Edition 的 AGPL 條件、品牌及連線限制請參考上游；對外商業部署前自行評估相應授權。
 
 參考：[ONLYOFFICE callbacks](https://api.onlyoffice.com/docs/docs-api/usage-api/callback-handler/)、[ONLYOFFICE DocumentServer](https://github.com/ONLYOFFICE/DocumentServer)、[Ollama](https://github.com/ollama/ollama)。

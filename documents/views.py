@@ -81,6 +81,8 @@ def upload(request):
 def detail(request, pk):
     doc = get_object_or_404(Document, pk=pk)
     require(request.user, doc)
+    if hasattr(doc, "form_record"):
+        return redirect("form-detail", pk=pk)
     v = doc.versions.first()
     Audit.objects.create(user=request.user, document=doc, action="閱讀文件")
     return render(
@@ -121,6 +123,8 @@ def update(request, pk):
     with transaction.atomic():
         doc = get_object_or_404(Document.objects.select_for_update(), pk=pk)
         require(request.user, doc, "edit")
+        if hasattr(doc, "form_record"):
+            return HttpResponse("特殊表單請使用欄位鎖定編輯。", status=409)
         if doc.office_busy or pending(doc):
             return HttpResponse(
                 "文件共編或審批中，請先完成回存並完成或撤回審批。",
@@ -469,6 +473,8 @@ def restore(request, pk, number):
     with transaction.atomic():
         doc = get_object_or_404(Document.objects.select_for_update(), pk=pk)
         require(request.user, doc, "edit")
+        if hasattr(doc, "form_record"):
+            return HttpResponse("表單歷史可比較；還原須逐欄位套用並重新簽核。", status=409)
         if (
             doc.office_busy
             or pending(doc)

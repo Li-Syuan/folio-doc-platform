@@ -1,0 +1,108 @@
+import uuid
+from django.db import models
+from django.conf import settings
+from django.utils import timezone
+
+
+class FormTemplate(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=180)
+    version = models.PositiveIntegerField(default=1)
+    definition = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class DxlImport(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    source = models.FileField(upload_to="dxl/%Y/%m/")
+    sha256 = models.CharField(max_length=64, unique=True)
+    report = models.JSONField(default=dict)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class FormRecord(models.Model):
+    document = models.OneToOneField(
+        "documents.Document",
+        primary_key=True,
+        on_delete=models.CASCADE,
+        related_name="form_record",
+    )
+    template = models.ForeignKey(FormTemplate, on_delete=models.PROTECT)
+    definition = models.JSONField(default=dict)
+    status = models.CharField(max_length=12, default="draft")
+    source_import = models.ForeignKey(DxlImport, null=True, on_delete=models.PROTECT)
+    source_unid = models.CharField(max_length=32, blank=True, null=True, unique=True)
+    source_items = models.JSONField(default=dict)
+
+
+class FormCell(models.Model):
+    record = models.ForeignKey(
+        FormRecord, on_delete=models.CASCADE, related_name="cells"
+    )
+    key = models.CharField(max_length=64)
+    value = models.TextField(blank=True)
+    revision = models.PositiveIntegerField(default=0)
+    editors = models.JSONField(default=list)
+    lock_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL
+    )
+    lock_session = models.CharField(max_length=40, blank=True)
+    lock_client = models.CharField(max_length=36, blank=True)
+    lock_token = models.UUIDField(null=True)
+    lock_until = models.DateTimeField(null=True)
+    last_activity = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["record", "key"], name="one_cell_per_record"
+            )
+        ]
+
+
+class FormApproval(models.Model):
+    record = models.ForeignKey(
+        FormRecord, on_delete=models.CASCADE, related_name="approvals"
+    )
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    position = models.PositiveIntegerField()
+    status = models.CharField(max_length=12, default="pending")
+    revision = models.PositiveIntegerField(null=True)
+    decided_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["position"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["record", "position"], name="one_approval_position"
+            )
+        ]
+
+
+class FormEvent(models.Model):
+    record = models.ForeignKey(
+        FormRecord, on_delete=models.CASCADE, related_name="events"
+    )
+    actor = models.CharField(max_length=150)
+    action = models.CharField(max_length=40)
+    revision = models.PositiveIntegerField()
+    detail = models.JSONField(default=dict)
+    previous_hash = models.CharField(max_length=64, blank=True)
+    digest = models.CharField(max_length=64)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["id"]
+
+
+class Attachment(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    record = models.ForeignKey(
+        FormRecord, on_delete=models.CASCADE, related_name="attachments"
+    )
+    original = models.FileField(upload_to="form_attachments/originals/")
+    filename = models.CharField(max_length=255)
+    sha256 = models.CharField(max_length=64)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)

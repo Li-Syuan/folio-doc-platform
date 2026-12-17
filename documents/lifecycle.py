@@ -49,6 +49,8 @@ def submit_review(request, pk):
     with transaction.atomic():
         doc = get_object_or_404(Document.objects.select_for_update(), pk=pk)
         require(request.user, doc, "edit")
+        if hasattr(doc, "form_record"):
+            return HttpResponse("請使用特殊表單簽核流程。", status=409)
         if (
             pending(doc)
             or doc.office_busy

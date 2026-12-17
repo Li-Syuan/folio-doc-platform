@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<database xmlns="http://www.lotus.com/dxl" title="Synthetic migration fixture">
+  <document form="Request">
+    <noteinfo unid="0123456789ABCDEF0123456789ABCDEF"/>
+    <item name="applicant"><text>合成申請人</text></item>
+    <item name="request_date"><text>2026-12-17</text></item>
+    <item name="purpose"><richtext><par>這是公開的合成 DXL 測試資料，不是公司文件。</par><par>請核對欄位鎖、簽核與附件閱讀。</par></richtext></item>
+    <item name="amount"><number>1250.50</number></item>
+    <item name="LegacyCode"><text>UNMAPPED-RETAINED</text></item>
+  </document>
+</database>

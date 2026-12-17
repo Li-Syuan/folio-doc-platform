@@ -1,3 +1,27 @@
+# Oracle / Notes forms validation — 2026-12-17
+
+This section supersedes the older PostgreSQL-only baseline below. All samples are synthetic.
+
+- 63 Django tests on Oracle Free 23 and SQLite (SQLite skips the two real concurrency tests). Oracle includes simultaneous lock acquisition and concurrent writes to different cells.
+- Live two-account HTTPS flow through Caddy on the container network: same-cell 409, independent-cell saves, manual disconnect/re-entry, self-approval denial, stale-revision rejection, final approval freeze/reopen.
+- Real DOCX, XLSX, PPTX and PDF raster conversion; user-specific JPEG watermarks, no-store, anonymous denial and original-download 403. Corrupt DOCX is rejected after format validation (LibreOffice otherwise guessed it as plain text).
+- Live synthetic DXL preview/import preserves UNID, unmapped fields and original source; no genuine Notes export has been supplied.
+- Actual UI: login, form workspace, acquire/edit/save a cell, new version, and watermarked Word attachment. Corrected CSS overriding the hidden attribute and enlarged fallback-font watermark.
+- Full real-data backup restored into a separate Oracle schema: 11 documents, 33 versions, 4 attachments, 1 form, 6 cells, 38 form audit events; 38 stored files matched SHA-256. Login, document/review/form workspaces and the complete form audit hash chain passed. The drill did not roll back the live platform.
+- Recovery exposed datetime microsecond truncation in Django's JSON encoder. Snapshots now preserve full precision, tests check the restored chain, and validation rejects a mismatched chain before applying a restore. Intermediate development backups made before this fix are not evidence of successful audit recovery.
+- Existing PG data was migrated to Oracle. The original PG database and original documents volume remain available separately; the Oracle deployment uses its own files volume.
+- CI now runs SQLite, legacy PostgreSQL, real Oracle Free, and actual isolated LibreOffice/Poppler conversion. It does not emulate 20 years or a corporate network/endpoint product. Check the exact commit in GitHub Actions for remote status.
+
+## Explicitly not accepted yet
+
+- Windows listens on the requested LAN IP, but host connections to 8443 were denied/refused. Adding the narrow firewall rule failed with Windows Access Denied. No successful second physical computer test is claimed. Run the administrator script and complete the client acceptance in `ORACLE-LAN.md`.
+- TLS testing used the private container route (`connect_host_override: gateway`) with the exported CA and certificate hostname verification enabled. It proves the app/proxy flow, not Windows LAN reachability.
+- Production Oracle version, true DXL layout/formula/ACL/attachment compatibility, company CA/SSO, endpoint DLP/VDI, offsite WORM backups, large-dataset capacity and RPO/RTO remain deployment acceptance tasks.
+
+Local detailed smoke report (ignored): `data/lan/validation.json`. Reproduce with `scripts/lan_smoke.py`; credentials are environment inputs and never part of reports. Recovery uses `scripts/recovery_drill.py`, which refuses the live schema.
+
+---
+
 # MVP validation — 2026-12-17
 
 Environment: Windows / Docker Desktop, PostgreSQL 17, Django 5.2.20,

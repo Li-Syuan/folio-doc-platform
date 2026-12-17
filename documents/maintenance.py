@@ -4,7 +4,7 @@ The worker holds the workspace lock across these operations. The web process
 cannot mutate metadata or files while a snapshot or restore is in progress.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -14,6 +14,7 @@ import zipfile
 from django.apps import apps
 from django.conf import settings
 from django.core import serializers
+from django.core.serializers.json import DjangoJSONEncoder
 from django.core.files.storage import default_storage
 from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
@@ -22,11 +23,11 @@ from django.utils import timezone
 from .maintenance_lock import lock
 from .models import (
     Document,
-    Version,
     Draft,
     FileDeletion,
     MaintenancePolicy,
     MaintenanceJob,
+    BackupArchive,
 )
 
 LABELS = [
@@ -38,8 +39,31 @@ LABELS = [
     "documents.review",
     "documents.draft",
     "documents.audit",
+    "workflows.formtemplate",
+    "workflows.dxlimport",
+    "workflows.formrecord",
+    "workflows.formcell",
+    "workflows.formapproval",
+    "workflows.formevent",
+    "workflows.attachment",
 ]
+FILE_MODELS = {
+    "documents.version": "file",
+    "documents.draft": "file",
+    "workflows.dxlimport": "source",
+    "workflows.attachment": "original",
+}
+
 BACKUP_RE = re.compile(r"folio-\d{8}T\d{6}-[a-f0-9]{12}\.zip\Z")
+
+
+class PreciseJSONEncoder(DjangoJSONEncoder):
+    def default(self, value):
+        # Django's default JSON encoder truncates datetime microseconds. Audit
+        # digests cover the full timestamp, so snapshots must preserve it exactly.
+        if isinstance(value, datetime):
+            return value.isoformat()
+        return super().default(value)
 
 
 def storage_name(name):
@@ -50,7 +74,8 @@ def storage_name(name):
         or ":" in name
         or path.is_absolute()
         or ".." in path.parts
-        or path.parts[0] not in ("versions", "drafts", "restored")
+        or path.parts[0]
+        not in ("versions", "drafts", "restored", "dxl", "form_attachments")
     ):
         raise ValueError("Invalid stored file path")
     resolved = (Path(settings.MEDIA_ROOT) / name).resolve()
@@ -77,9 +102,33 @@ def schema():
 
 
 def references():
-    return set(Version.objects.values_list("file", flat=True)) | set(
-        Draft.objects.values_list("file", flat=True)
+    return {
+        name
+        for model, field in FILE_MODELS.items()
+        for name in apps.get_model(model).objects.values_list(field, flat=True)
+        if name
+    }
+
+
+def pin_backup(name, reason):
+    with backup_path(name).open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    keep_until = (
+        None
+        if Document.objects.filter(legal_hold=True).exists()
+        else timezone.localdate() + timedelta(days=365 * 20 + 5)
     )
+    BackupArchive.objects.get_or_create(
+        backup_name=name,
+        defaults={"sha256": digest, "reason": reason, "keep_until": keep_until},
+    )
+
+
+def verify_archives():
+    for archive in BackupArchive.objects.all():
+        with backup_path(archive.backup_name).open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() != archive.sha256:
+                raise ValueError("長期封存完整性校驗失敗：" + archive.backup_name)
 
 
 def create_backup():
@@ -100,7 +149,7 @@ def create_backup():
                 for obj in apps.get_model(label).objects.order_by("pk")
             ]
             snapshot = serializers.serialize(
-                "json", objects, use_natural_foreign_keys=True
+                "json", objects, use_natural_foreign_keys=True, cls=PreciseJSONEncoder
             ).encode()
             archive.writestr("snapshot.json", snapshot)
             hashes["snapshot.json"] = hashlib.sha256(snapshot).hexdigest()
@@ -162,10 +211,33 @@ def validate_backup(name):
             if record["model"] not in LABELS or (record["model"], record["pk"]) in keys:
                 raise ValueError("Unexpected model or duplicate record")
             keys.add((record["model"], record["pk"]))
-            if record["model"] in ("documents.version", "documents.draft"):
-                expected_files.add("files/" + storage_name(record["fields"]["file"]))
+            if record["model"] in FILE_MODELS:
+                expected_files.add(
+                    "files/"
+                    + storage_name(record["fields"][FILE_MODELS[record["model"]]])
+                )
         if expected_files != set(hashes) - {"snapshot.json"}:
             raise ValueError("Referenced files do not match backup")
+        from django.utils.dateparse import parse_datetime
+        from workflows.models import FormEvent
+        from workflows.services import event_digest
+
+        chains = {}
+        events = sorted(
+            (r for r in records if r["model"] == "workflows.formevent"),
+            key=lambda r: r["pk"],
+        )
+        for row in events:
+            fields = row["fields"].copy()
+            fields["record_id"] = fields.pop("record")
+            fields["created_at"] = parse_datetime(fields["created_at"])
+            event = FormEvent(**fields)
+            previous = chains.get(str(event.record_id), "")
+            if event.previous_hash != previous or event.digest != event_digest(event):
+                raise ValueError(
+                    "Form audit chain mismatch; backup rejected before restore"
+                )
+            chains[str(event.record_id)] = event.digest
         return records
 
 
@@ -173,7 +245,14 @@ def restore_backup(name):
     records = validate_backup(name)
     if Document.objects.filter(office_busy=True).exists():
         raise ValueError("請先關閉所有 Office 編輯器並等待回存，再執行還原。")
+    if (
+        apps.get_model("workflows.FormCell")
+        .objects.filter(lock_until__gt=timezone.now())
+        .exists()
+    ):
+        raise ValueError("請先儲存並釋放所有表單欄位，再執行還原。")
     rescue = create_backup()
+    pin_backup(rescue, "pre-restore")
     old_files = references()
     prefix = "restored/" + uuid.uuid4().hex + "/"
     staged = []
@@ -181,8 +260,8 @@ def restore_backup(name):
         with zipfile.ZipFile(backup_path(name)) as archive:
             mapping = {}
             for record in records:
-                if record["model"] in ("documents.version", "documents.draft"):
-                    original = record["fields"]["file"]
+                if record["model"] in FILE_MODELS:
+                    original = record["fields"][FILE_MODELS[record["model"]]]
                     if original not in mapping:
                         # Keep each restore generation separate; never overwrite live files.
                         dest = (
@@ -193,7 +272,15 @@ def restore_backup(name):
 
                             mapping[original] = default_storage.save(dest, File(source))
                         staged.append(mapping[original])
-                    record["fields"]["file"] = mapping[original]
+                    record["fields"][FILE_MODELS[record["model"]]] = mapping[original]
+                elif record["model"] == "workflows.formcell":
+                    record["fields"].update(
+                        lock_user=None,
+                        lock_session="",
+                        lock_client="",
+                        lock_token=None,
+                        lock_until=None,
+                    )
                 elif record["model"] == "documents.document":
                     record["fields"].update(
                         office_key=str(uuid.uuid4()),
@@ -219,9 +306,8 @@ def restore_backup(name):
             ):
                 with connection.cursor() as cursor:
                     cursor.execute(sql)
-            FileDeletion.objects.bulk_create(
-                [FileDeletion(name=n) for n in old_files], ignore_conflicts=True
-            )
+            for name in old_files:
+                FileDeletion.objects.get_or_create(name=name)
         return f"已還原 {name}；還原前備份：{rescue}。請重新登入。"
     except Exception:
         for name_in_storage in staged:
@@ -253,16 +339,12 @@ def cleanup_drafts(days=7, dry_run=False):
         for draft in expired.select_for_update():
             FileDeletion.objects.get_or_create(name=draft.file.name)
             draft.delete()
-        FileDeletion.objects.bulk_create(
-            [FileDeletion(name=name) for name in orphaned], ignore_conflicts=True
-        )
+        for name in orphaned:
+            FileDeletion.objects.get_or_create(name=name)
     removed = 0
     for item in FileDeletion.objects.all():
         storage_name(item.name)
-        if (
-            Version.objects.filter(file=item.name).exists()
-            or Draft.objects.filter(file=item.name).exists()
-        ):
+        if item.name in references():
             continue
         default_storage.delete(item.name)
         item.delete()
@@ -310,7 +392,9 @@ def run_tick():
         ]:
             if enabled and due <= now:
                 with lock("queue"):
-                    if not MaintenanceJob.objects.filter(kind=kind, status__in=["pending", "running"]).exists():
+                    if not MaintenanceJob.objects.filter(
+                        kind=kind, status__in=["pending", "running"]
+                    ).exists():
                         MaintenanceJob.objects.create(kind=kind)
                 setattr(
                     policy,
@@ -335,10 +419,25 @@ def run_tick():
                     job.backup_name = create_backup()
                     validate_backup(job.backup_name)
                     job.result = "備份完成並通過校驗：" + job.backup_name
+                    if not BackupArchive.objects.filter(
+                        reason=f"annual:{timezone.now().year}"
+                    ).exists():
+                        pin_backup(job.backup_name, f"annual:{timezone.now().year}")
+                    verify_archives()
                     # Retention only runs after a new verified backup succeeds.
                     protected = set(
                         MaintenanceJob.objects.filter(
                             kind="restore", status__in=["pending", "running"]
+                        ).values_list("backup_name", flat=True)
+                    )
+                    protected.update(
+                        BackupArchive.objects.filter(
+                            keep_until__gte=timezone.localdate()
+                        ).values_list("backup_name", flat=True)
+                    )
+                    protected.update(
+                        BackupArchive.objects.filter(
+                            keep_until__isnull=True
                         ).values_list("backup_name", flat=True)
                     )
                     for old in list_backups()[max(2, policy.backup_keep) :]:

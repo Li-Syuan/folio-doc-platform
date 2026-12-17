@@ -29,9 +29,49 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt -c requirements-linux.lock
       - run: mkdir -p data
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py test
       - run: node --test scripts/office-idle.test.cjs
+      - run: node --check static/forms.js
+  oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268
+        env:
+          ORACLE_PASSWORD: isolated-CI-Oracle-123
+        ports: ['1521:1521']
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 10s --health-timeout 5s --health-retries 60
+    env:
+      DJANGO_SECRET_KEY: ci-only-secret-not-used-in-any-deployment
+      DB_VENDOR: oracle
+      ORACLE_DSN: localhost:1521/FREEPDB1
+      ORACLE_USER: system
+      ORACLE_APP_PASSWORD: isolated-CI-Oracle-123
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt -c requirements-linux.lock
+      - run: mkdir -p data
+      - run: python manage.py check
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py test --noinput
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements-linux.lock
+      - run: docker build -f Dockerfile.preview -t folio-preview:latest .
+      - run: python scripts/preview_smoke.py

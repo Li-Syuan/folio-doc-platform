@@ -1,10 +1,10 @@
 FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements-linux.lock ./
+RUN pip install --no-cache-dir -r requirements.txt -c requirements-linux.lock
 COPY . .
-RUN useradd --uid 10001 --create-home folio && mkdir -p /app/data /app/staticfiles /app/backups && chown -R folio:folio /app
+RUN useradd --uid 10001 --create-home folio && mkdir -p /app/data/files/form_attachments/originals /app/data/files/form_attachments/previews /app/data/files/form_attachments/queue /app/staticfiles /app/backups && chown -R folio:folio /app
 USER folio
 EXPOSE 8000
 CMD ["sh","scripts/entrypoint.sh"]

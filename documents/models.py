@@ -4,6 +4,14 @@ from django.conf import settings
 from django.utils import timezone
 
 
+def retention_date():
+    today = timezone.localdate()
+    try:
+        return today.replace(year=today.year + 20)
+    except ValueError:
+        return today.replace(year=today.year + 20, day=28)
+
+
 class Document(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=180)
@@ -21,6 +29,8 @@ class Document(models.Model):
     office_opened_at = models.DateTimeField(null=True, blank=True)
     office_saved_at = models.DateTimeField(null=True, blank=True)
     office_error = models.CharField(max_length=240, blank=True)
+    retention_until = models.DateField(default=retention_date, null=True, blank=True)
+    legal_hold = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-updated_at"]
@@ -78,6 +88,7 @@ class Audit(models.Model):
 
 
 class Review(models.Model):
+    active_key = models.CharField(max_length=36, unique=True, null=True, editable=False)
     document = models.ForeignKey(
         Document, on_delete=models.CASCADE, related_name="reviews"
     )
@@ -112,13 +123,10 @@ class Review(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["document"],
-                condition=models.Q(status="pending"),
-                name="one_pending_review",
-            )
-        ]
+
+    def save(self, *args, **kwargs):
+        self.active_key = str(self.document_id) if self.status == "pending" else None
+        super().save(*args, **kwargs)
 
 
 class Draft(models.Model):
@@ -166,3 +174,11 @@ class MaintenanceJob(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class BackupArchive(models.Model):
+    backup_name = models.CharField(max_length=150, unique=True)
+    sha256 = models.CharField(max_length=64)
+    keep_until = models.DateField(null=True)
+    reason = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)

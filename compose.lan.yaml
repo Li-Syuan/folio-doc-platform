@@ -1,0 +1,20 @@
+services:
+  web:
+    environment:
+      TRUST_PROXY: "1"
+      ALLOWED_HOSTS: "localhost,127.0.0.1,web,testserver,${LAN_HOST:?Set LAN_HOST in .env}"
+      CSRF_TRUSTED_ORIGINS: "https://${LAN_HOST}:8443"
+      ONLYOFFICE_PUBLIC_URL: "https://${LAN_HOST}:8444"
+  gateway:
+    image: caddy:2-alpine
+    ports: ["${LAN_BIND_IP:?Set LAN_BIND_IP}:8443:8443", "${LAN_BIND_IP}:8444:8444"]
+    environment:
+      LAN_HOST: ${LAN_HOST}
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "gateway_data:/data", "gateway_config:/config"]
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  gateway_data:
+  gateway_config:

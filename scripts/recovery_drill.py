@@ -1,4 +1,4 @@
-"""Run via manage.py shell against a NEW folio_recovery_drill_* PostgreSQL DB.
+"""Run via manage.py shell against a NEW folio_recovery_drill_* DB/schema.
 
 Reads the latest real backup, restores a private copy into temporary storage,
 then checks every restored file. Never accepts the live database name.
@@ -18,7 +18,12 @@ from django.contrib.auth.models import User
 from documents import maintenance
 from documents.models import MaintenancePolicy, MaintenanceJob, Document, Version
 
-assert connection.settings_dict["NAME"].startswith("folio_recovery_drill_")
+identifier = (
+    connection.settings_dict["USER"]
+    if connection.vendor == "oracle"
+    else connection.settings_dict["NAME"]
+)
+assert identifier.startswith("folio_recovery_drill_")
 assert not connection.introspection.table_names(), "Drill requires an empty database"
 source = maintenance.backup_path(maintenance.list_backups()[0]["name"])
 with tempfile.TemporaryDirectory(prefix="folio-recovery-drill-") as folder:
@@ -27,7 +32,10 @@ with tempfile.TemporaryDirectory(prefix="folio-recovery-drill-") as folder:
     backups.mkdir()
     shutil.copyfile(source, backups / source.name)
     with override_settings(
-        MEDIA_ROOT=root / "files", BACKUP_ROOT=backups, MAINTENANCE_ROOT=root / "locks"
+        MEDIA_ROOT=root / "files",
+        BACKUP_ROOT=backups,
+        MAINTENANCE_ROOT=root / "locks",
+        PREVIEW_ROOT=root / "files/form_attachments",
     ):
         call_command("migrate", verbosity=0)
         records = maintenance.validate_backup(source.name)
@@ -50,12 +58,13 @@ with tempfile.TemporaryDirectory(prefix="folio-recovery-drill-") as folder:
             manifest = json.loads(archive.read("manifest.json"))
             checked = 0
             for record in records:
-                if record["model"] in {"documents.version", "documents.draft"}:
+                if record["model"] in maintenance.FILE_MODELS:
                     obj = apps.get_model(record["model"]).objects.get(pk=record["pk"])
-                    with obj.file.open("rb") as stream:
+                    field = maintenance.FILE_MODELS[record["model"]]
+                    with getattr(obj, field).open("rb") as stream:
                         assert (
                             hashlib.file_digest(stream, "sha256").hexdigest()
-                            == manifest["sha256"]["files/" + record["fields"]["file"]]
+                            == manifest["sha256"]["files/" + record["fields"][field]]
                         )
                     checked += 1
         formats = set()
@@ -82,6 +91,17 @@ with tempfile.TemporaryDirectory(prefix="folio-recovery-drill-") as folder:
         client.force_login(admin)
         assert client.get("/").status_code == 200
         assert client.get("/reviews/").status_code == 200
+        assert client.get("/forms/").status_code == 200
+        from workflows.models import FormRecord, FormCell
+        from workflows.services import event_digest
+
+        assert not FormCell.objects.exclude(lock_token=None).exists()
+        for form in FormRecord.objects.all():
+            previous = ""
+            for event in form.events.all():
+                assert event.previous_hash == previous
+                assert event.digest == event_digest(event)
+                previous = event.digest
         print(
             json.dumps(
                 {

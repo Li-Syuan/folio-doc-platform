@@ -1,0 +1,16 @@
+{
+  admin off
+  auto_https disable_redirects
+  default_sni {$LAN_HOST}
+  skip_install_trust
+}
+https://{$LAN_HOST}:8443 {
+  tls internal
+  header X-Content-Type-Options nosniff
+  header Referrer-Policy same-origin
+  reverse_proxy web:8000
+}
+https://{$LAN_HOST}:8444 {
+  tls internal
+  reverse_proxy onlyoffice:80
+}

@@ -4,7 +4,12 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = False
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "web", "testserver"]
+ALLOWED_HOSTS = os.environ.get(
+    "ALLOWED_HOSTS", "localhost,127.0.0.1,web,testserver"
+).split(",")
+CSRF_TRUSTED_ORIGINS = [
+    s for s in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if s
+]
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -13,6 +18,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "documents",
+    "workflows",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -55,6 +61,25 @@ if os.getenv("POSTGRES_HOST"):
             "HOST": os.environ["POSTGRES_HOST"],
         }
     }
+if os.environ.get("DB_VENDOR") == "oracle":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.oracle",
+            "NAME": os.environ.get("ORACLE_DSN", "oracle:1521/FREEPDB1"),
+            "USER": os.environ.get("ORACLE_USER", "folio"),
+            "PASSWORD": os.environ["ORACLE_APP_PASSWORD"],
+            "TEST": {
+                "USER": os.environ.get("ORACLE_TEST_USER", "test_folio"),
+                "PASSWORD": os.environ.get(
+                    "ORACLE_TEST_PASSWORD", "test-only-Oracle-123"
+                ),
+            },
+        }
+    }
+if os.environ.get("TRUST_PROXY") == "1":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 LANGUAGE_CODE = "zh-hant"
 TIME_ZONE = "Asia/Taipei"
 USE_TZ = True
@@ -78,3 +103,4 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://ollama:11434")
 AI_MODEL = os.environ.get("AI_MODEL", "qwen2.5:1.5b")
 MAINTENANCE_ROOT = BASE_DIR / "data/maintenance"
 BACKUP_ROOT = Path(os.environ.get("BACKUP_ROOT", str(BASE_DIR / "data/backups")))
+PREVIEW_ROOT = MEDIA_ROOT / "form_attachments"

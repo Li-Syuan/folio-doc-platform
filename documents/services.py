@@ -15,9 +15,12 @@ def visible(user):
     )
     if user.is_superuser:
         return qs
+    # Avoid DISTINCT on Oracle CLOB/JSON columns and duplicated grant joins.
     return qs.filter(
-        Q(owner=user) | Q(department__in=user.groups.all()) | Q(grants__user=user)
-    ).distinct()
+        Q(owner=user)
+        | Q(department__in=user.groups.all())
+        | Q(pk__in=user.grant_set.values("document_id"))
+    )
 
 
 def allowed(user, doc, action="read"):
