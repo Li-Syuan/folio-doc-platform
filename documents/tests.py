@@ -230,7 +230,7 @@ class PlatformTests(TestCase):
             f"/office/file/{ticket}/", HTTP_AUTHORIZATION=f"Bearer {token}"
         )
         self.assertEqual(response.status_code, 200)
-        response.close()
+        self.assertEqual(b"".join(response.streaming_content), b"approved release checklist")
 
     @patch("documents.views.requests.get")
     def test_public_office_url_maps_to_internal_origin(self, get):
