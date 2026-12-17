@@ -1,5 +1,5 @@
 import json, tempfile
-from unittest.mock import patch, Mock
+from unittest.mock import patch, MagicMock
 from django.test import TestCase, override_settings
 from django.contrib.auth.models import User, Group
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -174,7 +174,9 @@ class PlatformTests(TestCase):
 
     @patch("documents.views.requests.get")
     def test_signed_callback_saves_new_version(self, get):
-        response = Mock()
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status_code = 200
         response.iter_content.return_value = [b"Office saved content"]
         get.return_value = response
         payload = {
@@ -230,11 +232,15 @@ class PlatformTests(TestCase):
             f"/office/file/{ticket}/", HTTP_AUTHORIZATION=f"Bearer {token}"
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(b"".join(response.streaming_content), b"approved release checklist")
+        self.assertEqual(
+            b"".join(response.streaming_content), b"approved release checklist"
+        )
 
     @patch("documents.views.requests.get")
     def test_public_office_url_maps_to_internal_origin(self, get):
-        response = Mock()
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status_code = 200
         response.iter_content.return_value = [b"Internal network saved"]
         get.return_value = response
         payload = {

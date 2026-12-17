@@ -14,6 +14,12 @@ class Document(models.Model):
     revision = models.PositiveIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
     office_key = models.UUIDField(default=uuid.uuid4)
+    office_users = models.JSONField(default=list, blank=True)
+    office_editors = models.JSONField(default=list, blank=True)
+    office_busy = models.BooleanField(default=False)
+    office_opened_at = models.DateTimeField(null=True, blank=True)
+    office_saved_at = models.DateTimeField(null=True, blank=True)
+    office_error = models.CharField(max_length=240, blank=True)
 
     class Meta:
         ordering = ["-updated_at"]

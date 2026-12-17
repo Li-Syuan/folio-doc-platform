@@ -1,6 +1,5 @@
 import json, uuid
 from pathlib import Path
-from urllib.parse import urlparse
 import jwt, requests
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -8,6 +7,8 @@ from django.contrib.auth.models import Group, User
 from django.core import signing
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
+from django.utils import timezone
+from . import office
 from django.http import FileResponse, JsonResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.decorators.http import require_POST
@@ -106,6 +107,11 @@ def update(request, pk):
     with transaction.atomic():
         doc = get_object_or_404(Document.objects.select_for_update(), pk=pk)
         require(request.user, doc, "edit")
+        if doc.office_busy:
+            return HttpResponse(
+                "Office 共編中，請所有人關閉編輯器並完成回存後再上傳或還原。",
+                status=409,
+            )
         if str(doc.revision) != request.POST.get("revision"):
             return HttpResponse("文件已更新，請重新整理後再編輯。", status=409)
         v = doc.versions.first()
@@ -144,6 +150,16 @@ def grant(request, pk):
     if request.user != doc.owner and not request.user.is_superuser:
         raise PermissionDenied
     user = get_object_or_404(User, pk=request.POST.get("user"), is_active=True)
+    if request.POST.get("edit") != "on" and str(user.pk) in doc.office_users:
+        try:
+            if office.command(doc, "forcesave")["error"] not in (0, 4):
+                raise ValueError("Save failed")
+            if office.command(doc, "drop", users=[str(user.pk)])["error"] != 0:
+                raise ValueError("Disconnect failed")
+        except (requests.RequestException, ValueError):
+            return HttpResponse(
+                "Office 未確認中斷，授權尚未變更；請稍後重試。", status=503
+            )
     Grant.objects.update_or_create(
         document=doc,
         user=user,
@@ -229,8 +245,9 @@ def ai(request):
 
 
 @login_required
+@transaction.atomic
 def editor(request, pk):
-    doc = get_object_or_404(Document, pk=pk)
+    doc = get_object_or_404(Document.objects.select_for_update(), pk=pk)
     require(request.user, doc)
     v = doc.versions.first()
     ext = Path(v.filename).suffix.lower()[1:]
@@ -241,8 +258,13 @@ def editor(request, pk):
         salt="office-file",
     )
     edit = allowed(request.user, doc, "edit")
+    if edit:
+        doc.office_busy = True
+        doc.office_opened_at = timezone.now()
+        doc.office_editors = sorted(set(doc.office_editors + [str(request.user.pk)]))
+        doc.save(update_fields=["office_busy", "office_opened_at", "office_editors"])
     callback = signing.dumps(
-        {"doc": str(doc.pk), "user": request.user.pk, "key": str(doc.office_key)},
+        {"doc": str(doc.pk), "key": str(doc.office_key)},
         salt="office-callback",
     )
     config = {
@@ -265,7 +287,8 @@ def editor(request, pk):
             "lang": "zh-TW",
             "callbackUrl": settings.INTERNAL_URL + f"/office/callback/{callback}/",
             "user": {"id": str(request.user.pk), "name": request.user.username},
-            "customization": {"forcesave": True},
+            "coEditing": {"mode": "fast", "change": False},
+            "customization": {"forcesave": True, "autosave": True},
         },
         "height": "100%",
         "width": "100%",
@@ -274,7 +297,13 @@ def editor(request, pk):
     return render(
         request,
         "editor.html",
-        {"doc": doc, "config": config, "office_url": settings.OFFICE_PUBLIC},
+        {
+            "doc": doc,
+            "config": config,
+            "office_url": settings.OFFICE_PUBLIC,
+            "can_manage": office.may_manage(request.user, doc),
+            "can_edit": edit,
+        },
     )
 
 
@@ -302,50 +331,143 @@ def office_file(request, ticket):
 @csrf_exempt
 @require_POST
 def office_callback(request, ticket):
+    scope = None
+    authenticated = False
     try:
-        scope = signing.loads(ticket, salt="office-callback", max_age=86400)
+        scope = signing.loads(ticket, salt="office-callback")
         body = json.loads(request.body)
         token = body.get("token") or request.headers.get(
             "Authorization", ""
         ).removeprefix("Bearer ")
         signed = jwt.decode(token, settings.OFFICE_SECRET, algorithms=["HS256"])
+        if signed.get("operation", "callback") != "callback":
+            raise PermissionDenied
         payload = signed.get("payload", signed)
-        if payload.get("key") != scope["key"]:
-            return JsonResponse({"error": 1}, status=403)
-        status = payload.get("status")
-        if status not in (2, 6):
-            return JsonResponse({"error": 0})
-        url = payload.get("url", "")
-        parsed = urlparse(url)
-        base = urlparse(settings.OFFICE_INTERNAL)
-        public = urlparse(settings.OFFICE_PUBLIC)
-        permitted = {(base.scheme, base.netloc), (public.scheme, public.netloc)}
-        if (
-            parsed.scheme,
-            parsed.netloc,
-        ) not in permitted or not parsed.path.startswith("/cache/"):
-            return JsonResponse({"error": 1}, status=403)
-        # The browser uses localhost; containers must fetch through service DNS.
-        url = parsed._replace(
-            scheme=base.scheme, netloc=base.netloc, fragment=""
-        ).geturl()
-        with transaction.atomic():
-            doc = Document.objects.select_for_update().get(pk=scope["doc"])
-            user = User.objects.get(pk=scope["user"], is_active=True)
-            require(user, doc, "edit")
-            if str(doc.office_key) != scope["key"]:
-                return JsonResponse({"error": 1}, status=409)
-            response = requests.get(url, timeout=40, stream=True, allow_redirects=False)
-            response.raise_for_status()
-            data = bytearray()
-            for chunk in response.iter_content(65536):
-                data.extend(chunk)
-                if len(data) > 25 * 1024 * 1024:
-                    raise ValueError("too large")
-            save_version(doc, bytes(data), doc.versions.first().filename, user)
-            if status == 2:
-                doc.office_key = uuid.uuid4()
-                doc.save()
+        if payload.get("key") != scope.get("key"):
+            raise PermissionDenied
+        authenticated = True
+        office.callback(scope, payload)
         return JsonResponse({"error": 0})
+    except PermissionDenied:
+        return JsonResponse({"error": 1}, status=403)
     except Exception:
+        # Do not expose URLs, tokens or document contents in logs.
+        if authenticated and scope and isinstance(scope, dict):
+            Document.objects.filter(
+                pk=scope.get("doc"), office_key=scope.get("key")
+            ).update(office_error="回存尚未完成，請保留編輯器並重試。")
         return JsonResponse({"error": 1}, status=400)
+
+
+@login_required
+def office_status(request, pk):
+    doc = get_object_or_404(Document, pk=pk)
+    require(request.user, doc)
+    if (
+        doc.office_busy
+        and doc.office_opened_at
+        and (timezone.now() - doc.office_opened_at).total_seconds() > 90
+    ):
+        try:
+            result = office.command(doc, "info")
+            if result["error"] == 1:
+                # No key exists in Office: recover an editor that never connected.
+                Document.objects.filter(pk=pk, office_key=doc.office_key).update(
+                    office_busy=False, office_users=[]
+                )
+                doc.refresh_from_db()
+        except (requests.RequestException, ValueError):
+            pass
+    users = list(
+        User.objects.filter(
+            pk__in=[u for u in doc.office_users if str(u).isdigit()]
+        ).values("id", "username")
+    )
+    return JsonResponse(
+        {
+            "users": users,
+            "busy": doc.office_busy,
+            "revision": doc.revision,
+            "saved_at": doc.office_saved_at.isoformat()
+            if doc.office_saved_at
+            else None,
+            "error": doc.office_error,
+            "can_manage": office.may_manage(request.user, doc),
+        }
+    )
+
+
+@login_required
+@require_POST
+def office_save(request, pk):
+    doc = get_object_or_404(Document, pk=pk)
+    require(request.user, doc, "edit")
+    try:
+        result = office.command(doc, "forcesave")
+        if result["error"] not in (0, 4):
+            raise ValueError("Office refused save")
+        return JsonResponse(
+            {"accepted": result["error"] == 0, "unchanged": result["error"] == 4}
+        )
+    except (requests.RequestException, ValueError):
+        return JsonResponse({"error": "無法要求儲存，請稍後重試。"}, status=503)
+
+
+@login_required
+@require_POST
+def office_drop(request, pk):
+    doc = get_object_or_404(Document, pk=pk)
+    require(request.user, doc)
+    if not office.may_manage(request.user, doc):
+        raise PermissionDenied
+    target = request.POST.get("user", "")
+    if target not in doc.office_users:
+        return JsonResponse({"error": "此成員已離線，請重新整理。"}, status=409)
+    try:
+        result = office.command(doc, "forcesave")
+        if result["error"] not in (0, 4):
+            raise ValueError("Save request failed")
+        # Do not wait inside a DB transaction: the signed save callback needs it.
+        result = office.command(doc, "drop", users=[target])
+        if result["error"] != 0:
+            raise ValueError("Drop request failed")
+        Audit.objects.create(
+            document=doc,
+            user=request.user,
+            action=f"中斷編輯 user={target}；已要求儲存，回存結果另行確認",
+        )
+        return JsonResponse(
+            {
+                "message": "已要求儲存並中斷現有編輯連線；請查看平台回存時間。重新開啟即可編輯。"
+            }
+        )
+    except (requests.RequestException, ValueError):
+        return JsonResponse(
+            {"error": "中斷指令未確認成功，請檢查 Office 服務後重試。"}, status=503
+        )
+
+
+@login_required
+@require_POST
+def restore(request, pk, number):
+    with transaction.atomic():
+        doc = get_object_or_404(Document.objects.select_for_update(), pk=pk)
+        require(request.user, doc, "edit")
+        if doc.office_busy or request.POST.get("revision") != str(doc.revision):
+            return HttpResponse(
+                "文件仍在共編或版本已更新；請關閉所有編輯器、確認回存後重試。",
+                status=409,
+            )
+        version = get_object_or_404(Version, document=doc, number=number)
+        with version.file.open("rb") as source:
+            save_version(
+                doc, source.read(), version.filename, request.user, version.text
+            )
+        doc.office_key = uuid.uuid4()
+        doc.save()
+        Audit.objects.create(
+            document=doc,
+            user=request.user,
+            action=f"從 v{number} 還原為 v{doc.revision}",
+        )
+    return redirect("detail", pk=pk)

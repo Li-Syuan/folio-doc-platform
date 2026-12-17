@@ -1,0 +1,8 @@
+<section class="panel collaboration" data-document="{{ doc.pk }}" data-revision="{{ doc.revision }}">
+<div class="section-heading"><h3>共同編輯</h3><span id="save-state">正在讀取狀態…</span></div>
+<p id="saved-version">已存入平台：v{{ doc.revision }}</p>
+<div id="collaborators" aria-live="polite"></div>
+<p class="muted">閒置 30 分鐘會中斷編輯，提前 2 分鐘提醒。中斷不撤銷權限，重新開啟即可編輯。</p>
+{% if can_edit %}<button id="request-save" class="button" type="button">要求儲存至平台</button>{% endif %}
+<form id="office-csrf" hidden>{% csrf_token %}</form><p id="office-notice" role="status"></p>
+</section><script src="/static/collaboration.js" defer></script>

@@ -5,8 +5,25 @@ permissions:
 jobs:
   django:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: folio
+          POSTGRES_DB: folio
+          POSTGRES_PASSWORD: ci-test-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U folio"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DJANGO_SECRET_KEY: ci-only-secret-not-used-in-any-deployment
+      POSTGRES_HOST: ${{ matrix.database == 'postgres' && 'localhost' || '' }}
+      POSTGRES_PASSWORD: ci-test-only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,3 +34,4 @@ jobs:
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py test
+      - run: node --test scripts/office-idle.test.cjs

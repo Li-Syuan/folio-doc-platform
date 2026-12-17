@@ -30,13 +30,15 @@ services:
     restart: unless-stopped
   onlyoffice:
     image: onlyoffice/documentserver:9.2
+    entrypoint: ["bash", "/folio-office-start.sh"]
     ports: ["127.0.0.1:8082:80"]
     environment:
       JWT_ENABLED: "true"
       JWT_SECRET: ${ONLYOFFICE_JWT_SECRET}
       JWT_HEADER: Authorization
       ALLOW_PRIVATE_IP_ADDRESS: "true"
-    volumes: ["office_data:/var/www/onlyoffice/Data", "office_logs:/var/log/onlyoffice"]
+      PLUGINS_ENABLED: "false"
+    volumes: ["office_data:/var/www/onlyoffice/Data", "office_logs:/var/log/onlyoffice", "./scripts/office-start.sh:/folio-office-start.sh:ro", "./scripts/configure-office.py:/folio-configure-office.py:ro", "./scripts/office-idle.js:/folio-office-idle.js:ro"]
     restart: unless-stopped
   ollama:
     image: ollama/ollama:0.13.5
