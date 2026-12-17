@@ -1,0 +1,9 @@
+.venv
+.uv-cache
+.git
+.env
+data
+staticfiles
+__pycache__
+*.log
+.credentials*
