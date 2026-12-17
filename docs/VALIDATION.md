@@ -6,7 +6,7 @@ Django 5.2.20, ONLYOFFICE Docs 9.2.1, Ollama 0.13.5, qwen2.5:1.5b.
 ## Completed
 
 - `manage.py check`: no issues.
-- 13 automated tests passed in the Compose web container against PostgreSQL.
+- 15 automated tests passed in the Compose web container against PostgreSQL.
 - Browser login and six synthetic documents loaded successfully.
 - Word document opened in ONLYOFFICE with an editable toolbar.
 - Inserted a blank page via the Word UI, saved it, and observed a new version in Folio while v1 remained available.

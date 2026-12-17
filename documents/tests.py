@@ -200,6 +200,38 @@ class PlatformTests(TestCase):
         )
         self.assertEqual(self.client.get(f"/office/file/{ticket}/").status_code, 403)
 
+    def test_editor_config_token_cannot_download_private_original(self):
+        ticket = signing.dumps(
+            {"doc": str(self.doc.pk), "version": 1, "user": self.reader.pk},
+            salt="office-file",
+        )
+        url = f"http://web:8000/office/file/{ticket}/"
+        token = jwt.encode(
+            {"document": {"url": url, "permissions": {"download": False}}},
+            "test-only-secret-at-least-32-characters",
+            algorithm="HS256",
+        )
+        response = self.client.get(
+            f"/office/file/{ticket}/", HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_document_server_scoped_download_token(self):
+        ticket = signing.dumps(
+            {"doc": str(self.doc.pk), "version": 1, "user": self.reader.pk},
+            salt="office-file",
+        )
+        token = jwt.encode(
+            {"payload": {"url": f"http://web:8000/office/file/{ticket}/"}},
+            "test-only-secret-at-least-32-characters",
+            algorithm="HS256",
+        )
+        response = self.client.get(
+            f"/office/file/{ticket}/", HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+        self.assertEqual(response.status_code, 200)
+        response.close()
+
     @patch("documents.views.requests.get")
     def test_public_office_url_maps_to_internal_origin(self, get):
         response = Mock()

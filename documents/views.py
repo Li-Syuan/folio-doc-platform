@@ -287,7 +287,13 @@ def office_file(request, ticket):
         v = doc.versions.get(number=payload["version"])
         # Document-server JWT is required in addition to the scoped URL.
         token = request.headers.get("Authorization", "").removeprefix("Bearer ")
-        jwt.decode(token, settings.OFFICE_SECRET, algorithms=["HS256"])
+        claims = jwt.decode(token, settings.OFFICE_SECRET, algorithms=["HS256"])
+        download_claims = claims.get("payload", claims)
+        expected_url = settings.INTERNAL_URL + f"/office/file/{ticket}/"
+        if download_claims.get("url") != expected_url:
+            raise PermissionDenied
+        if claims.get("operation", "download") != "download":
+            raise PermissionDenied
         return FileResponse(v.file.open("rb"), as_attachment=True, filename=v.filename)
     except Exception:
         return HttpResponse(status=403)
