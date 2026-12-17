@@ -114,7 +114,7 @@ Python 3.13，安裝 `requirements.txt` 後設定 `DJANGO_SECRET_KEY`，建立 `
 ```sh
 python manage.py test
 python manage.py check
-node --test scripts/office-idle.test.cjs
+node --test scripts/*.test.cjs
 ```
 
 ## 授權

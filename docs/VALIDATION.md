@@ -3,6 +3,7 @@
 This section supersedes the older PostgreSQL-only baseline below. All samples are synthetic.
 
 - 63 Django tests on Oracle Free 23 and SQLite (SQLite skips the two real concurrency tests). Oracle includes simultaneous lock acquisition and concurrent writes to different cells.
+- Six JavaScript tests cover Office idle warnings and form idle/revoked-lock recovery, including preservation of unsaved text across polling and explicit re-entry.
 - Live two-account HTTPS flow through Caddy on the container network: same-cell 409, independent-cell saves, manual disconnect/re-entry, self-approval denial, stale-revision rejection, final approval freeze/reopen.
 - Real DOCX, XLSX, PPTX and PDF raster conversion; user-specific JPEG watermarks, no-store, anonymous denial and original-download 403. Corrupt DOCX is rejected after format validation (LibreOffice otherwise guessed it as plain text).
 - Live synthetic DXL preview/import preserves UNID, unmapped fields and original source; no genuine Notes export has been supplied.
