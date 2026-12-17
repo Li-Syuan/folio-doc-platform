@@ -3,14 +3,36 @@ from django.contrib.auth import views as auth
 from django.urls import path
 from django.views.static import serve
 from django.conf import settings
+from django.http import HttpResponse
 from documents import views as v
+from documents import lifecycle as life
 
 urlpatterns = [
+    path("health/", lambda request: HttpResponse("ok")),
     path("admin/", admin.site.urls),
     path("login/", auth.LoginView.as_view(template_name="login.html"), name="login"),
     path("logout/", auth.LogoutView.as_view(), name="logout"),
     path("", v.home, name="home"),
     path("upload/", v.upload, name="upload"),
+    path("reviews/", life.reviews, name="reviews"),
+    path("documents/<uuid:pk>/review/", life.submit_review, name="submit-review"),
+    path(
+        "documents/<uuid:pk>/review/<int:review_id>/",
+        life.decide_review,
+        name="decide-review",
+    ),
+    path("documents/<uuid:pk>/compare/", life.compare, name="compare"),
+    path("drafts/", life.drafts, name="drafts"),
+    path("drafts/create/", life.create_draft, name="create-draft"),
+    path("drafts/<uuid:pk>/", life.draft_detail, name="draft-detail"),
+    path("drafts/<uuid:pk>/save/", life.save_draft, name="save-draft"),
+    path("drafts/<uuid:pk>/publish/", life.publish_draft, name="publish-draft"),
+    path("maintenance/", life.maintenance_page, name="maintenance"),
+    path("maintenance/policy/", life.maintenance_policy, name="maintenance-policy"),
+    path("maintenance/queue/", life.maintenance_enqueue, name="maintenance-enqueue"),
+    path(
+        "maintenance/backups/<str:name>/", life.backup_download, name="backup-download"
+    ),
     path("documents/<uuid:pk>/", v.detail, name="detail"),
     path("documents/<uuid:pk>/update/", v.update, name="update"),
     path("documents/<uuid:pk>/grant/", v.grant, name="grant"),

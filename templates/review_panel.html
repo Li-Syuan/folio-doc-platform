@@ -1,0 +1,23 @@
+<section class="panel">
+  <div class="section-heading"><h3>版本審批</h3><a href="{% url 'reviews' %}">審批工作台 →</a></div>
+  {% if review_pending %}
+  <p><span class="badge">待審核</span> v{{ review_pending.version.number }} · 審核人 {{ review_pending.reviewer.username }} · 送審期間暫停編輯</p>
+  <p>{{ review_pending.note }}</p>
+  {% if user.pk == review_pending.reviewer_id %}
+  <form method="post" action="{% url 'decide-review' doc.pk review_pending.pk %}">{% csrf_token %}
+    <label>審核意見（退回時必填）<textarea name="note" maxlength="4000"></textarea></label>
+    <button class="button primary" name="action" value="approved">核准此版本</button>
+    <button class="button" name="action" value="rejected">退回修改</button>
+  </form>{% endif %}
+  {% if can_manage or user.pk == review_pending.submitted_by_id %}
+  <form method="post" action="{% url 'decide-review' doc.pk review_pending.pk %}">{% csrf_token %}<button class="button" name="action" value="cancelled">撤回送審</button></form>{% endif %}
+  {% elif can_edit %}
+  <form method="post" action="{% url 'submit-review' doc.pk %}">{% csrf_token %}
+    <input type="hidden" name="revision" value="{{ doc.revision }}">
+    <label>指定審核人<select name="reviewer" required><option value="">選擇另一位可閱讀此文件的成員</option>{% for u in reviewers %}<option value="{{ u.pk }}">{{ u.username }}</option>{% endfor %}</select></label>
+    <label>送審說明<input name="note" maxlength="4000" placeholder="本次修改與需要確認的事項"></label>
+    <button class="button primary">將 v{{ doc.revision }} 送審</button>
+    <p class="muted">請先結束共編並確認回存。核准僅適用於送審版本；修改後需重新送審。</p>
+  </form>{% endif %}
+  {% for r in reviews %}<p>v{{ r.version.number }} · <strong>{{ r.get_status_display }}</strong> · {{ r.reviewer.username }} · {{ r.created_at|date:'Y/m/d H:i' }}{% if r.decision_note %}<br>{{ r.decision_note }}{% endif %}</p>{% empty %}<p class="muted">尚無審批紀錄。</p>{% endfor %}
+</section>

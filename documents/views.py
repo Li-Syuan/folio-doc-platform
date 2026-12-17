@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
 from django.utils import timezone
 from . import office
+from .lifecycle import pending
 from django.http import FileResponse, JsonResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.decorators.http import require_POST
@@ -88,7 +89,7 @@ def detail(request, pk):
         {
             "doc": doc,
             "version": v,
-            "can_edit": allowed(request.user, doc, "edit"),
+            "can_edit": allowed(request.user, doc, "edit") and not pending(doc),
             "can_download": allowed(request.user, doc, "download"),
             "office": Path(v.filename).suffix.lower() in {".docx", ".xlsx", ".pptx"},
             "text_editable": Path(v.filename).suffix.lower() in {".md", ".txt"},
@@ -97,6 +98,19 @@ def detail(request, pk):
             if request.user == doc.owner or request.user.is_superuser
             else [],
             "can_manage": request.user == doc.owner or request.user.is_superuser,
+            "review_pending": doc.reviews.filter(status="pending")
+            .select_related("version", "reviewer", "submitted_by")
+            .first(),
+            "reviews": doc.reviews.select_related(
+                "version", "reviewer", "submitted_by"
+            )[:20],
+            "reviewers": [
+                u
+                for u in User.objects.filter(is_active=True).exclude(pk=request.user.pk)
+                if allowed(u, doc)
+            ]
+            if allowed(request.user, doc, "edit")
+            else [],
         },
     )
 
@@ -107,9 +121,9 @@ def update(request, pk):
     with transaction.atomic():
         doc = get_object_or_404(Document.objects.select_for_update(), pk=pk)
         require(request.user, doc, "edit")
-        if doc.office_busy:
+        if doc.office_busy or pending(doc):
             return HttpResponse(
-                "Office 共編中，請所有人關閉編輯器並完成回存後再上傳或還原。",
+                "文件共編或審批中，請先完成回存並完成或撤回審批。",
                 status=409,
             )
         if str(doc.revision) != request.POST.get("revision"):
@@ -257,7 +271,7 @@ def editor(request, pk):
         {"doc": str(doc.pk), "version": v.number, "user": request.user.pk},
         salt="office-file",
     )
-    edit = allowed(request.user, doc, "edit")
+    edit = allowed(request.user, doc, "edit") and not pending(doc)
     if edit:
         doc.office_busy = True
         doc.office_opened_at = timezone.now()
@@ -402,6 +416,8 @@ def office_status(request, pk):
 def office_save(request, pk):
     doc = get_object_or_404(Document, pk=pk)
     require(request.user, doc, "edit")
+    if pending(doc):
+        return JsonResponse({"error": "文件審批中。"}, status=409)
     try:
         result = office.command(doc, "forcesave")
         if result["error"] not in (0, 4):
@@ -453,7 +469,11 @@ def restore(request, pk, number):
     with transaction.atomic():
         doc = get_object_or_404(Document.objects.select_for_update(), pk=pk)
         require(request.user, doc, "edit")
-        if doc.office_busy or request.POST.get("revision") != str(doc.revision):
+        if (
+            doc.office_busy
+            or pending(doc)
+            or request.POST.get("revision") != str(doc.revision)
+        ):
             return HttpResponse(
                 "文件仍在共編或版本已更新；請關閉所有編輯器、確認回存後重試。",
                 status=409,

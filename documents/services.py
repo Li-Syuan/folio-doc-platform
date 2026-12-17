@@ -96,6 +96,8 @@ def extract(data, name):
 
 def save_version(doc, data, name, user, text=None):
     # Caller holds a row lock and checks the expected revision.
+    if doc.reviews.filter(status="pending").exists():
+        raise ValidationError("送審中的版本不可修改，請先完成或撤回審批。")
     text = extract(data, name) if text is None else text
     doc.revision += 1
     v = Version(

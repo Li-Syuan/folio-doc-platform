@@ -1,0 +1,7 @@
+{% extends 'base.html' %}{% block content %}
+<a href="{% url 'drafts' %}">← 暫存草稿</a><h1>{{ draft.title }}</h1><p>{{ draft.filename }} · 只有你可見 · 最後儲存 {{ draft.updated_at|date:'Y/m/d H:i' }}</p>
+<section class="panel" id="draft-editor" data-save="{% url 'save-draft' draft.pk %}">
+{% if text != None %}<form id="draft-form">{% csrf_token %}<input type="hidden" name="revision" value="{{ draft.revision }}"><label>草稿內容<textarea class="editor-text" name="text" maxlength="200000">{{ text }}</textarea></label><button class="button" type="submit">立即暫存</button><p id="draft-status" role="status">內容變更後自動暫存；僅成功儲存會延長保留時間。</p></form>{% else %}<p>Office／PDF 檔案已暫存。存成正式文件後即可使用閱讀、共編與審批功能。</p>{% endif %}
+</section>
+<form id="publish-draft" class="panel" method="post" action="{% url 'publish-draft' draft.pk %}">{% csrf_token %}<input type="hidden" name="revision" value="{{ draft.revision }}"><h3>存成正式文件</h3><label>所屬部門<select name="department" required>{% for d in departments %}<option value="{{ d.pk }}">{{ d.name }}</option>{% endfor %}</select></label><p class="muted">建立正式 v1，開始套用部門權限並保留版本歷史；暫存草稿會移除。</p><button class="button primary">存成正式文件</button></form>
+<script src="/static/drafts.js"></script>{% endblock %}

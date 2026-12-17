@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block content %}
+<div class="eyebrow">PRIVATE DRAFTS</div><h1>暫存草稿</h1><p>只有你能查看。文字草稿會自動暫存；連續 {{ draft_days }} 天未更新的草稿預設由排程清理，正式文件與版本歷史不受影響。</p>
+<form class="panel" method="post" enctype="multipart/form-data" action="{% url 'create-draft' %}">{% csrf_token %}
+<label>草稿名稱<input name="title" required maxlength="180"></label><label>文字草稿<textarea name="text" rows="5" placeholder="先寫下想法，稍後再存成正式文件"></textarea></label><label>或暫存檔案（選擇檔案時以上傳檔案為準，上限 25 MB）<input type="file" name="file" accept=".docx,.xlsx,.pptx,.pdf,.md,.txt"></label><button class="button primary">建立暫存草稿</button></form>
+<section class="panel"><h3>我的草稿</h3>{% for d in drafts %}<div class="activity"><div><a href="{% url 'draft-detail' d.pk %}">{{ d.title }}</a><small>{{ d.filename }} · 最後儲存 {{ d.updated_at|date:'Y/m/d H:i' }}</small></div></div>{% empty %}<p class="muted">目前沒有草稿。</p>{% endfor %}</section>{% endblock %}

@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block content %}
+<div class="eyebrow">REVIEW WORKSPACE</div><h1>審批工作台</h1>
+<p>審批固定於單一版本，需由另一位指定成員處理。你只會看到有閱讀權限的文件。</p>
+<section class="panel"><table><thead><tr><th>文件／版本</th><th>狀態</th><th>送審人</th><th>審核人</th><th>送審時間</th></tr></thead><tbody>
+{% for r in reviews %}<tr><td><a href="{% url 'detail' r.document_id %}">{{ r.document.title }} · v{{ r.version.number }}</a></td><td>{{ r.get_status_display }}</td><td>{{ r.submitted_by.username }}</td><td>{{ r.reviewer.username }}{% if r.reviewer_id == user.pk and r.status == 'pending' %} · 等待你處理{% endif %}</td><td>{{ r.created_at|date:'Y/m/d H:i' }}</td></tr>{% empty %}<tr><td colspan="5">目前沒有審批紀錄。</td></tr>{% endfor %}
+</tbody></table></section>{% endblock %}

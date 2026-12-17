@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block content %}
+<a href="{% url 'detail' doc.pk %}">← {{ doc.title }}</a><h1>版本差異比較</h1>
+<form class="panel" method="get"><div class="form-grid"><label>舊版本<select name="from">{% for v in versions %}<option value="{{ v.number }}" {% if v.number == before %}selected{% endif %}>v{{ v.number }} · {{ v.created_at|date:'m/d H:i' }}</option>{% endfor %}</select></label><label>新版本<select name="to">{% for v in versions %}<option value="{{ v.number }}" {% if v.number == after %}selected{% endif %}>v{{ v.number }} · {{ v.created_at|date:'m/d H:i' }}</option>{% endfor %}</select></label></div><button class="button primary">比較內容</button></form>
+<p class="muted">「−」表示移除，「+」表示新增。比較文字、表格內容、Excel 儲存格值與公式、投影片文字；不比較圖片、字型、版面或巨集。每版最多 10,000 行，每行 2,000 字；Excel 每表最多 2,000 列／50 欄。</p>
+<section class="panel"><pre class="preview" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ diff|default:'在比較範圍內沒有內容差異。' }}</pre></section>{% endblock %}

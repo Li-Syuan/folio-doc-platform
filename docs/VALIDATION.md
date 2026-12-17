@@ -7,7 +7,7 @@ credentials are included in the repository.
 
 ## Automated checks
 
-- 25 distinct Django tests passed on both SQLite and PostgreSQL.
+- 46 distinct Django tests passed on both SQLite and PostgreSQL.
 - Three JavaScript tests cover the 28-minute warning, 30-minute deadline,
   resuming activity, synthetic events and view-only exclusion.
 - Django system checks and migration drift checks passed.
@@ -68,9 +68,39 @@ wall-clock soak was not performed.
 
 These are functional MVP checks, not exhaustive tests of every Office command.
 Complex formatting fidelity, macros, external workbook links, large files,
-enterprise-scale concurrency, offline recovery, real mobile devices and backup
-restoration have not been validated. No claim of enterprise DRM or production
+enterprise-scale concurrency, offline recovery, real mobile devices and
+off-host disaster recovery have not been validated. No claim of enterprise DRM or production
 security certification is made. AI answers still require source verification.
 
 Browser QA is local and manual; CI covers the platform and its integration
 contracts, not the vendor's complete editor application.
+
+
+## Lifecycle extension validation — 2026-12-17
+
+- 21 new backend tests cover reviewer separation, pending-version freeze,
+  read-only Office configurations during review, reject/cancel/stale decisions,
+  revoked reviewer access, diff permission/XSS/formulas, draft privacy/autosave
+  conflicts/publishing, exact seven-day cleanup boundary, orphan reclamation,
+  retryable file deletion, maintenance permissions/CSRF, cross-process worker
+  locking, backup corruption/path checks, rollback, retention and restart catch-up.
+- The 46-test suite runs against SQLite and PostgreSQL, plus three existing
+  Office idle JavaScript tests.
+- Browser: created a private text draft, observed automatic saving, reloaded
+  its saved content, published formal v1, submitted to reader, verified editing
+  was frozen, switched accounts and approved v1. Owner then created v2 and the
+  comparison page showed the added line; v1 retained its approval.
+- Browser: maintenance page showed the worker heartbeat, automatic backup and
+  cleanup successes, and accepted an immediate backup into the job queue.
+- Real snapshot recovery: restored the actual ZIP into a separate PostgreSQL
+  database with temporary file storage. All 23 referenced version files matched
+  SHA-256, and the recovered 10 documents, 5 groups, 3 users, 6 grants, 1 review
+  and 63 audit records matched snapshot counts. Word/Excel/PPT files parsed
+  successfully and the recovered admin dashboard was accessible. The drill
+  database and temporary storage were removed afterwards.
+- Real scheduler restart: an overdue cleanup executed once, removed an
+  eight-day-old synthetic draft and its physical file plus an old orphan,
+  retained a one-day-old draft, and preserved all formal documents.
+
+The recovery drill tests application-level backup/restore, not recovery of a
+failed physical disk, encrypted archives or another application schema version.

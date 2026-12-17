@@ -16,6 +16,7 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "documents.maintenance_lock.WorkspaceMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -48,7 +49,7 @@ if os.getenv("POSTGRES_HOST"):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": "folio",
+            "NAME": os.environ.get("POSTGRES_DB", "folio"),
             "USER": "folio",
             "PASSWORD": os.environ["POSTGRES_PASSWORD"],
             "HOST": os.environ["POSTGRES_HOST"],
@@ -75,3 +76,5 @@ OFFICE_INTERNAL = os.environ.get("ONLYOFFICE_INTERNAL_URL", "http://onlyoffice")
 INTERNAL_URL = os.environ.get("APP_INTERNAL_URL", "http://web:8000")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://ollama:11434")
 AI_MODEL = os.environ.get("AI_MODEL", "qwen2.5:1.5b")
+MAINTENANCE_ROOT = BASE_DIR / "data/maintenance"
+BACKUP_ROOT = Path(os.environ.get("BACKUP_ROOT", str(BASE_DIR / "data/backups")))

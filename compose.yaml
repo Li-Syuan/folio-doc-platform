@@ -10,9 +10,27 @@ services:
       ONLYOFFICE_PUBLIC_URL: http://localhost:8082
       APP_INTERNAL_URL: http://web:8000
       OLLAMA_URL: http://ollama:11434
-    volumes: ["documents:/app/data"]
+      BACKUP_ROOT: /app/backups
+    volumes: ["documents:/app/data", "backups:/app/backups"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
     depends_on:
       db:
+        condition: service_healthy
+    restart: unless-stopped
+  scheduler:
+    build: .
+    command: ["python", "manage.py", "run_scheduler"]
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      BACKUP_ROOT: /app/backups
+    volumes: ["documents:/app/data", "backups:/app/backups"]
+    depends_on:
+      web:
         condition: service_healthy
     restart: unless-stopped
   db:
@@ -45,6 +63,7 @@ services:
     volumes: ["ollama:/root/.ollama"]
     restart: unless-stopped
 volumes:
+  backups:
   documents:
   postgres:
   office_data:
