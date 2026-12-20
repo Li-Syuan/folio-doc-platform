@@ -88,6 +88,28 @@ except OSError: sys.exit(75)
         self.assertFalse(default_storage.exists(name))
         self.assertTrue(default_storage.exists(active.file.name))
 
+    def test_blocking_lock_waits_for_another_request(self):
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError
+        from threading import Event
+        from django.conf import settings
+        from .maintenance_lock import lock
+
+        started = Event()
+
+        def acquire():
+            started.set()
+            with lock("contention"):
+                return True
+
+        (Path(settings.MAINTENANCE_ROOT) / "contention.lock").write_bytes(b"0")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with lock("contention"):
+                contender = pool.submit(acquire)
+                self.assertTrue(started.wait(3))
+                with self.assertRaises(TimeoutError):
+                    contender.result(timeout=0.2)
+            self.assertTrue(contender.result(timeout=5))
+
     def test_pending_review_opens_office_read_only(self):
         from docx import Document as Word
 

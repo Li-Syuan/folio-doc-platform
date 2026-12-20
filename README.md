@@ -2,7 +2,9 @@
 
 Notes/DXL forms and document management with Django, Oracle Free, ONLYOFFICE and Ollama.
 
-繁體中文的企業表單與文件 MVP：Notes DXL 匯入、固定版型開單、每格單人編輯、依序簽核、具名浮水印附件、Oracle、版本與備份，以及本機 AI 問答。
+繁體中文的企業表單與文件 MVP，支援視覺化表單設計、Notes DXL 匯入、逐格協作、依序簽核、具名浮水印附件、Oracle、版本與備份，以及本機 AI 問答。
+
+啟動後到 [表單與簽核](http://localhost:8000/forms/)，以管理員開啟「製程異常通報 → 設計表單」。試填「是否停線」並選「是」，就能看到必填的停線分鐘數。也可以用「新增表單」自行配置欄位。發布新版後，既有單據仍沿用原版型。
 
 需求以 [20 年產品需求基準](docs/REQUIREMENTS.md) 為準。操作見 [表單與附件](docs/FORMS.md)、[Oracle／內網部署](docs/ORACLE-LAN.md)、[公司 agent 交接](docs/AGENT-HANDOFF.md)。
 
@@ -29,7 +31,8 @@ docker compose exec ollama ollama pull qwen2.5:1.5b
 
 ## 已實作
 
-- Notes DXL 安全匯入、來源與 UNID 保留、固定表單版型與欄位權限。
+- 視覺化設計器可拖曳排序、試填、設定條件必填與附件要求，並保留版型歷史。
+- Notes DXL 安全匯入、來源與 UNID 保留、開單時版型快照與欄位權限。
 - 每格單一連線租約、不同格並行、手動中斷、閒置提醒與 30 分鐘伺服器期限。
 - 表單依序會簽、變更後重新簽核、核准鎖定與 hash-chain 稽核。
 - Office／PDF 附件隔離轉圖、個人浮水印、原始檔拒絕下載。

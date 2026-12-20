@@ -96,7 +96,10 @@ def run(args):
         )
     owner = Client(args.base, args.ca, "admin", os.environ["FOLIO_ADMIN_PASSWORD"])
     editor = Client(args.base, args.ca, "reader", os.environ["FOLIO_READER_PASSWORD"])
-    new_path = re.search(r'href="(/forms/new/[^\"]+)"', owner.get("/forms/").text)[1]
+    new_path = re.search(
+        r'data-template="申請與會簽單（合成示範）" href="(/forms/new/[^"]+)"',
+        owner.get("/forms/").text,
+    )[1]
     page = owner.get(new_path).text
     group = re.search(r'name="department".*?<option value="(\d+)"', page, re.S)[1]
     member = re.search(r'name="editors" value="(\d+)">reader<', page)[1]

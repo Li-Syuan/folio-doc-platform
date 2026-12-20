@@ -423,6 +423,19 @@ class TransactionFormTests(Helpers, TransactionTestCase):
         self.assertEqual(self.record.cells.get(key="amount").value, "100")
 
     def test_backup_restore_includes_forms_dxl_attachments_and_clears_leases(self):
+        from .management.commands.seed_forms import EXAMPLES
+
+        template = FormTemplate.objects.create(
+            name="製程異常通報",
+            definition={"fields": EXAMPLES["製程異常通報"]},
+        )
+        dynamic = services.create_record(
+            self.owner,
+            template,
+            "Dynamic",
+            self.group,
+            values={"impact": "設備\n人員", "stopped": "是", "minutes": "10"},
+        )
         self.save(self.owner, self.acquire(self.owner), "restorable")
         item = previews.attach(self.record, self.owner, b"%PDF-test", "example.pdf")
         self.acquire(self.editor, "amount")
@@ -432,6 +445,14 @@ class TransactionFormTests(Helpers, TransactionTestCase):
             maintenance.restore_backup(name)
         self.record.cells.update(lock_until=timezone.now() - timedelta(seconds=1))
         maintenance.restore_backup(name)
+        restored_dynamic = FormRecord.objects.get(pk=dynamic.pk)
+        self.assertEqual(restored_dynamic.template.definition, template.definition)
+        restored_values = dict(restored_dynamic.cells.values_list("key", "value"))
+        self.assertEqual(restored_values["impact"], "設備\n人員")
+        self.assertIn(
+            "minutes",
+            services.active_fields(restored_dynamic.definition, restored_values),
+        )
         record = FormRecord.objects.get(pk=self.record.pk)
         self.assertEqual(record.cells.get(key="purpose").value, "restorable")
         self.assertFalse(record.cells.exclude(lock_token=None).exists())

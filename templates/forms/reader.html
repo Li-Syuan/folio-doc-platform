@@ -1,0 +1,7 @@
+<div id="reader">
+<select id="file-choice" aria-label="選擇唯讀附件">{% for a in attachments %}<option value="{% url 'attachment-view' a.pk %}" data-first="{% url 'attachment-page' a.pk 1 %}">{{ a.filename }}</option>{% endfor %}</select>
+<div class="studio-top"><div><button id="prev" aria-label="上一頁">‹</button><span id="page-number" aria-live="polite"></span><button id="next" aria-label="下一頁">›</button></div>
+<div><button id="minus" aria-label="縮小">−</button><button id="fit" aria-label="符合寬度">100%</button><button id="plus" aria-label="放大">＋</button></div></div>
+<div id="viewport"><span id="reader-status" role="status"></span><img id="sheet" alt="浮水印閱讀頁" draggable="false" hidden></div>
+<button class="studio-link" id="retry" hidden>重新載入預覽</button>
+</div><script src="/static/protected-reader.js?v=2"></script>

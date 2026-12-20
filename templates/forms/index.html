@@ -1,3 +1,20 @@
-{% extends 'base.html' %}{% block content %}<div class="eyebrow">FORMS & APPROVALS</div><h1>特殊表單與簽核</h1><p>依版型開單、逐格鎖定編輯。每次修改與簽核都有紀錄，附件以具名浮水印閱讀。</p>
-<section class="panel"><h3>選擇版型開單</h3><div class="actions">{% for t in templates %}<a class="button primary" href="{% url 'form-create' t.pk %}">{{ t.name }} · v{{ t.version }}</a>{% empty %}<p>請管理員先建立版型。</p>{% endfor %}</div>{% if user.is_superuser %}<p><a href="{% url 'form-template' %}">建立新版型</a> · <a href="{% url 'dxl-import' %}">匯入 Notes DXL</a></p>{% endif %}</section>
-<section class="panel"><h3>單據工作台</h3><table><thead><tr><th>單據</th><th>狀態</th><th>版本</th><th>最近更新</th></tr></thead><tbody>{% for r in records %}<tr><td><a href="{% url 'form-detail' r.pk %}">{{ r.document.title }}</a></td><td>{% if r.status == 'approved' %}已核准{% elif r.status == 'review' %}簽核中{% elif r.status == 'rejected' %}已退回{% else %}填寫中{% endif %}</td><td>v{{ r.document.revision }}</td><td>{{ r.document.updated_at|date:'m/d H:i' }}</td></tr>{% empty %}<tr><td colspan="4">目前沒有可存取的單據。</td></tr>{% endfor %}</tbody></table></section>{% endblock %}
+{% extends 'base.html' %}
+{% block breadcrumb %}表單與簽核{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/studio.css">
+<div class="studio-top"><div><div class="eyebrow">FORMS & APPROVALS</div><h1>表單與簽核</h1></div>
+<div class="actions">
+{% if user.is_superuser %}<a class="button" href="{% url 'dxl-import' %}">匯入 Notes DXL</a>{% endif %}
+{% if perms.workflows.add_formtemplate %}<a class="button primary" href="{% url 'form-template' %}">＋ 新增表單</a>{% endif %}</div></div>
+<div class="catalog">
+{% for t in templates %}
+<article class="sheet">
+<div class="studio-top"><span class="sheet-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/></svg></span><small>v{{ t.version }}　·　{{ t.definition.fields|length }} 欄</small></div>
+<h3>{{ t.name }}</h3><p>{{ t.definition.fields.0.label }}{% if t.definition.fields.1 %}、{{ t.definition.fields.1.label }}{% endif %}{% if t.definition.fields|length > 2 %}…{% endif %}</p>
+<div class="studio-top"><a class="button" data-template="{{ t.name }}" href="{% url 'form-create' t.pk %}">開單 ↗</a>
+{% if perms.workflows.add_formtemplate %}<a class="studio-link" href="{% url 'form-design' t.pk %}">設計表單</a>{% endif %}</div></article>
+{% empty %}<p>請管理員先建立表單。</p>{% endfor %}</div>
+<section class="panel records"><div class="studio-top"><h3>單據工作台</h3><small>依最近更新排序 · 最多 200 筆</small></div>
+<table><thead><tr><th>單據</th><th>版型</th><th>狀態</th><th>版本</th><th>最近更新</th></tr></thead><tbody>
+{% for r in records %}<tr><td><a class="studio-link" href="{% url 'form-detail' r.pk %}">{{ r.document.title }}</a></td><td>{{ r.template.name }} · v{{ r.template.version }}</td><td><span class="tag-{{ r.status }}">{% if r.status == 'approved' %}已核准{% elif r.status == 'review' %}簽核中{% elif r.status == 'rejected' %}已退回{% else %}填寫中{% endif %}</span></td><td>v{{ r.document.revision }}</td><td>{{ r.document.updated_at|date:'m/d H:i' }}</td></tr>{% empty %}<tr><td colspan="5">目前沒有可存取的單據。</td></tr>{% endfor %}
+</tbody></table></section>{% endblock %}

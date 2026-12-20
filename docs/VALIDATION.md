@@ -1,3 +1,10 @@
+# Dynamic form studio validation
+
+- The isolated browser exercise used synthetic data. A designer enabled the line-stop condition, checked required fields, added and moved a field, attached a visibility rule and published a seven-field V2. An existing six-field V1 record retained its original layout. Reloading preserved both selected checkboxes. The inline reader displayed the second watermarked page at 125% zoom using a two-page image fixture.
+- `workflows/test_studio.py` exercises designer access, stale publication, nested rules, hidden-cell writes, active leases, conditional requirements, revalidation at approval, attachment authorization and backup contents. The restore test in `workflows/tests.py` also checks a dynamic schema, restored choices and the active conditional field.
+- `scripts/forms.test.cjs` covers multi-choice serialization and the reload required when another participant adds an attachment. The Windows lock regression in `documents/test_lifecycle.py` checks that a blocking request waits until its peer releases the lock.
+- No physical second computer, endpoint capture protection or production Notes exports were part of the studio exercise.
+
 # Oracle / Notes forms validation — 2026-12-17
 
 This section supersedes the older PostgreSQL-only baseline below. All samples are synthetic.

@@ -15,10 +15,8 @@ def lock(name="workspace", exclusive=True, blocking=True):
         if os.name == "nt":
             import msvcrt
 
-            handle.seek(0)
-            if not handle.read(1):
-                handle.write(b"0")
-                handle.flush()
+            # Windows locks a byte range even in an empty file. Reading that
+            # byte before locking fails immediately when a peer holds it.
             handle.seek(0)
             mode = msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK
             msvcrt.locking(handle.fileno(), mode, 1)

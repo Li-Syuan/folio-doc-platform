@@ -1,21 +1,24 @@
-from functools import wraps
 import hashlib
 import json
 import uuid
+from functools import wraps
+
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from documents.models import Document, Grant
-from documents.services import require, allowed, visible
-from .models import FormRecord, FormTemplate, DxlImport, Attachment
-from . import services, previews
+
+from documents.models import Audit, Document, Grant
+from documents.services import allowed, require, visible
+
+from . import previews, services
 from .dxl import parse_dxl
+from .models import Attachment, DxlImport, FormRecord, FormTemplate
 
 
 def api(view):
@@ -44,6 +47,9 @@ def api(view):
 
 @login_required
 def index(request):
+    catalog = {}
+    for edition in FormTemplate.objects.order_by("name", "-version"):
+        catalog.setdefault(edition.name, edition)
     return render(
         request,
         "forms/index.html",
@@ -51,38 +57,95 @@ def index(request):
             "records": FormRecord.objects.filter(document__in=visible(request.user))
             .select_related("document", "template")
             .order_by("-document__updated_at")[:200],
-            "templates": FormTemplate.objects.order_by("name", "-version"),
+            "templates": list(catalog.values()),
         },
     )
 
 
 @login_required
-def template_new(request):
-    if not request.user.is_superuser:
+def template_new(request, template_id=None):
+    if not request.user.has_perm("workflows.add_formtemplate"):
         raise PermissionDenied
-    error = ""
+    source = get_object_or_404(FormTemplate, pk=template_id) if template_id else None
+    editions = (
+        FormTemplate.objects.filter(name=source.name).order_by("-version")
+        if source
+        else FormTemplate.objects.none()
+    )
+    latest = editions.first()
     if request.method == "POST":
         try:
             definition = services.validate_definition(
                 json.loads(request.POST["definition"])
             )
             name = request.POST.get("name", "").strip()
-            if not 1 <= len(name) <= 180:
+            if not 1 <= len(name) <= 180 or (source and name != source.name):
                 raise ValidationError("請填寫版型名稱")
-            FormTemplate.objects.create(
-                name=name,
-                definition=definition,
-                version=FormTemplate.objects.filter(name=name).count() + 1,
-            )
+            if latest and request.POST.get("base") != str(latest.pk):
+                return JsonResponse(
+                    {"error": "已有更新版本，請重新開啟設計器核對後發布。"}, status=409
+                )
+            if not source and FormTemplate.objects.filter(name=name).exists():
+                return JsonResponse(
+                    {"error": "名稱已存在，請從該版型進入設計表單。"}, status=409
+                )
+            version = latest.version + 1 if latest else 1
+            # The primary key serializes simultaneous publications, including V1.
+            with transaction.atomic():
+                edition = FormTemplate.objects.create(
+                    id=uuid.uuid5(
+                        uuid.NAMESPACE_URL, f"folio:template:{name}:{version}"
+                    ),
+                    name=name,
+                    definition=definition,
+                    version=version,
+                )
+                Audit.objects.create(
+                    user=request.user, action=f"發布表單版型 v{version} · {edition.pk}"
+                )
             return redirect("forms")
-        except (ValueError, KeyError, ValidationError) as e:
-            error = str(e)
-    return render(request, "forms/template.html", {"error": error})
+        except IntegrityError:
+            return JsonResponse({"error": "版本已發布，請重新開啟設計器。"}, status=409)
+        except (ValueError, KeyError, ValidationError, RecursionError) as e:
+            return JsonResponse(
+                {
+                    "error": "、".join(e.messages)
+                    if isinstance(e, ValidationError)
+                    else "版型格式無效"
+                },
+                status=400,
+            )
+    return render(
+        request,
+        "forms/template.html",
+        {
+            "source": source,
+            "editions": editions,
+            "latest": latest,
+            "next_version": latest.version + 1 if latest else 1,
+            "definition": source.definition
+            if source
+            else {
+                "fields": [
+                    {
+                        "key": "subject",
+                        "type": "text",
+                        "label": "申請主旨",
+                        "required": True,
+                    }
+                ]
+            },
+        },
+    )
 
 
 @login_required
 def create(request, template_id):
     template = get_object_or_404(FormTemplate, pk=template_id)
+    if FormTemplate.objects.filter(
+        name=template.name, version__gt=template.version
+    ).exists():
+        return HttpResponse("版型已更新，請回表單工作台選擇最新版開單。", status=409)
     groups = (
         Group.objects.all() if request.user.is_superuser else request.user.groups.all()
     )
@@ -180,13 +243,21 @@ def state(request, pk):
     require(request.user, record.document)
     now = timezone.now()
     rows = []
-    for cell in record.cells.select_related("lock_user").all():
+    cells = list(record.cells.select_related("lock_user"))
+    active = services.active_fields(record.definition, {c.key: c.value for c in cells})
+    editable = record.status != "approved" and allowed(
+        request.user, record.document, "edit"
+    )
+    for cell in cells:
         rows.append(
             {
                 "key": cell.key,
-                "value": cell.value,
+                "visible": cell.key in active,
+                "value": cell.value if cell.key in active else "",
                 "revision": cell.revision,
-                "can_edit": services.can_edit_cell(request.user, record, cell),
+                "can_edit": cell.key in active
+                and editable
+                and (not cell.editors or request.user.pk in cell.editors),
                 "holder": cell.lock_user.username
                 if cell.lock_user and cell.lock_until and cell.lock_until > now
                 else None,
@@ -202,6 +273,14 @@ def state(request, pk):
         {
             "revision": record.document.revision,
             "status": record.status,
+            "attachment_count": record.attachments.count(),
+            "can_edit": editable,
+            "can_decide": record.status == "review"
+            and record.document.owner_id != request.user.pk
+            and record.approvals.filter(status="pending")
+            .values_list("reviewer_id", flat=True)
+            .first()
+            == request.user.pk,
             "cells": rows,
             "approvals": [
                 {
@@ -373,13 +452,18 @@ def attachment(request, pk):
     status = previews.preview_status(item)
     if status["status"] == "pending":
         previews.queue_preview(item)
+    if request.GET.get("info") == "1":
+        return JsonResponse(
+            {"status": status["status"], "pages": status.get("pages", 0)},
+            headers={"Cache-Control": "private, no-store"},
+        )
     response = render(
         request,
         "forms/attachment.html",
         {
             "item": item,
             "preview": status,
-            "pages": range(1, status.get("pages", 0) + 1),
+            "attachments": [item],
         },
     )
     response["Cache-Control"] = "private, no-store"

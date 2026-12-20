@@ -1,15 +1,18 @@
-from datetime import timedelta
-from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import re
 import uuid
-from django.core.exceptions import ValidationError, PermissionDenied
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
+
 from documents.models import Document
-from documents.services import save_version, require, allowed
-from .models import FormRecord, FormCell, FormApproval, FormEvent
+from documents.services import allowed, require, save_version
+
+from .models import FormApproval, FormCell, FormEvent, FormRecord
 
 
 class Conflict(Exception):
@@ -18,31 +21,90 @@ class Conflict(Exception):
 
 def validate_definition(definition):
     fields = definition.get("fields", []) if isinstance(definition, dict) else []
-    if not 1 <= len(fields) <= 100:
+    if not isinstance(fields, list) or not 1 <= len(fields) <= 100:
         raise ValidationError("版型需要 1–100 個欄位")
-    names = set()
+    names = {}
     for f in fields:
+        if not isinstance(f, dict):
+            raise ValidationError("欄位格式錯誤")
         key = f.get("key", "")
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", key) or key in names:
+        if (
+            not isinstance(key, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", key)
+            or key in names
+        ):
             raise ValidationError("欄位代碼需唯一，僅限英文、數字與底線")
-        names.add(key)
-        if f.get("type", "text") not in {
+        if not isinstance(f.get("type", "text"), str) or f.get("type", "text") not in {
             "text",
             "textarea",
             "number",
             "date",
             "select",
+            "multi",
         }:
             raise ValidationError("不支援的欄位型態")
-        if not isinstance(f.get("label"), str) or not 1 <= len(f["label"]) <= 100:
+        if (
+            not isinstance(f.get("label"), str)
+            or not f["label"].strip()
+            or len(f["label"]) > 100
+        ):
             raise ValidationError("欄位名稱需要 1–100 字")
-        if f.get("type") == "select" and (
+        if not isinstance(f.get("required", False), bool) or not isinstance(
+            f.get("attachment", False), bool
+        ):
+            raise ValidationError("必填與附件規則需為布林值")
+        if f.get("type") in {"select", "multi"} and (
             not isinstance(f.get("options"), list)
             or not 1 <= len(f["options"]) <= 100
-            or not all(isinstance(x, str) and len(x) <= 200 for x in f["options"])
+            or not all(
+                isinstance(x, str)
+                and x.strip()
+                and len(x) <= 200
+                and "\n" not in x
+                and "\r" not in x
+                for x in f["options"]
+            )
+            or len(set(f["options"])) != len(f["options"])
+            or len("\n".join(f["options"])) > 20000
         ):
-            raise ValidationError("選單需要 1–100 個文字選項")
+            raise ValidationError("選單需要 1–100 個不重複的單行選項")
+        if "when" in f:
+            rule = f["when"]
+            if not isinstance(rule, dict) or not isinstance(rule.get("key"), str):
+                raise ValidationError("顯示條件格式錯誤")
+            parent = names.get(rule["key"])
+            if (
+                not parent
+                or parent.get("type") not in ("select", "multi")
+                or rule.get("value") not in parent["options"]
+            ):
+                raise ValidationError(
+                    f"{f['label']} 的顯示條件必須使用前面選單的有效選項"
+                )
+        names[key] = f
     return definition
+
+
+def active_fields(definition, values):
+    """Published conditions can only depend on earlier, visible choices."""
+    active = {}
+    for field in definition["fields"]:
+        rule = field.get("when")
+        if rule and (
+            rule["key"] not in active
+            or rule["value"] not in values.get(rule["key"], "").split("\n")
+        ):
+            continue
+        active[field["key"]] = field
+    return active
+
+
+def validate_submission(record):
+    values = dict(record.cells.values_list("key", "value"))
+    for key, field in active_fields(record.definition, values).items():
+        validate_value(field, values[key], required=True)
+        if field.get("attachment") and not record.attachments.exists():
+            raise ValidationError(f"{field['label']} 顯示時需至少一份附件")
 
 
 def validate_value(field, value, required=False):
@@ -65,6 +127,10 @@ def validate_value(field, value, required=False):
             raise ValidationError("日期格式應為 YYYY-MM-DD")
     if value and field.get("type") == "select" and value not in field["options"]:
         raise ValidationError("選項不在版型定義中")
+    if value and field.get("type") == "multi":
+        items = value.split("\n")
+        if len(set(items)) != len(items) or not set(items).issubset(field["options"]):
+            raise ValidationError("多選項目重複或不在版型定義中")
 
 
 def event_digest(event):
@@ -101,12 +167,14 @@ def record_event(record, user, action, detail=None):
 
 
 def snapshot(record, user):
+    values = dict(record.cells.order_by("key").values_list("key", "value"))
+    active = active_fields(record.definition, values)
     payload = {
         "format": "folio.form.v1",
         "template": record.template.name,
         "template_version": record.template.version,
         "definition": record.definition,
-        "values": {c.key: c.value for c in record.cells.order_by("key")},
+        "values": {key: value for key, value in values.items() if key in active},
         "attachments": [
             {"id": str(a.pk), "filename": a.filename, "sha256": a.sha256}
             for a in record.attachments.all()
@@ -218,6 +286,10 @@ def cell_action(
     cell = record.cells.get(key=key)
     if not can_edit_cell(user, record, cell):
         raise PermissionDenied
+    values = dict(record.cells.values_list("key", "value"))
+    active_keys = active_fields(record.definition, values)
+    if action != "release" and key not in active_keys:
+        raise PermissionDenied
     try:
         uuid.UUID(client)
     except (ValueError, TypeError, AttributeError):
@@ -265,8 +337,12 @@ def cell_action(
     if action == "save":
         if str(revision) != str(cell.revision):
             raise Conflict("此格版本已更新")
-        field = next(f for f in record.definition["fields"] if f["key"] == key)
+        field = active_keys[key]
         validate_value(field, value)
+        values[key] = value
+        hidden = active_keys.keys() - active_fields(record.definition, values).keys()
+        if hidden and record.cells.filter(key__in=hidden, lock_until__gt=now).exists():
+            raise Conflict("變更會隱藏編輯中的欄位，請先儲存或釋放該格")
         before = cell.value
         cell.value = value
         cell.revision += 1
@@ -312,9 +388,7 @@ def transition(user, pk, action, revision, note=""):
             raise Conflict("目前不可送審")
         if not record.approvals.exists():
             raise ValidationError("尚未指定簽核人")
-        values = {c.key: c.value for c in record.cells.all()}
-        for f in record.definition["fields"]:
-            validate_value(f, values[f["key"]], required=True)
+        validate_submission(record)
         record.approvals.update(status="pending", revision=None, decided_at=None)
         record.status = "review"
     elif action in {"approve", "reject"}:
@@ -323,6 +397,8 @@ def transition(user, pk, action, revision, note=""):
             raise Conflict("目前沒有待簽核步驟")
         if step.reviewer_id != user.pk or doc.owner_id == user.pk:
             raise PermissionDenied
+        if action == "approve":
+            validate_submission(record)
         if action == "reject" and not note.strip():
             raise ValidationError("退回需填寫原因")
         step.status = "approved" if action == "approve" else "rejected"

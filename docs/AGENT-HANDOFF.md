@@ -8,13 +8,15 @@ API 與使用者介面共用 session、CSRF、權限與 Oracle 交易。POST JSO
 
 | 操作 | 路徑 | 主要輸入／限制 |
 |---|---|---|
-| 讀表單 | GET `/forms/{uuid}/state/` | 版本、格子值／版本／鎖、簽核順序 |
+| 讀表單 | GET `/forms/{uuid}/state/` | 版本、格子值／版本／鎖、簽核順序、附件數量及可否簽核 |
 | 取得格子 | POST `/forms/{uuid}/cells/{key}/` | `action: acquire`, `client: UUID`；回 token、revision |
 | 續約 | 同上 | `action: renew`, client、token、`activity: true` 僅有實際活動時 |
 | 寫入 | 同上 | `action: save`, client、token、格子 revision、value |
 | 釋放 | 同上 | `action: release`, client、token |
 | 流程 | POST `/forms/{uuid}/transition/` | action submit/approve/reject/reopen、單據 revision、note |
 | 中斷 | POST `/forms/{uuid}/drop/` | user ID；限管理員／擁有者 |
+
+表單版型固定於開單時。選項改變後重新取得 state，只寫入 `visible` 和 `can_edit` 都為真的欄位。多選值以換行連接各選項，與 DXL 文字列表一致。隱藏的格子傳回空字串，不代表原值已刪除。遇到 409 應重新讀取並確認，禁止直接覆蓋。
 
 400 輸入錯誤，403 權限／過期，404 不存在，409 衝突，503 維護。遇到不確定是否寫入成功的網路中斷，先讀 state 與版本，**不可盲目重送 save**。新的 token 不授權覆寫別人剛儲存的內容。
 

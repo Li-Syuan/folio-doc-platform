@@ -13,6 +13,7 @@ import jwt
 
 @override_settings(
     MEDIA_ROOT=tempfile.mkdtemp(),
+    MAINTENANCE_ROOT=tempfile.mkdtemp(),
     OFFICE_SECRET="test-only-secret-at-least-32-characters",
 )
 class PlatformTests(TestCase):

@@ -11,6 +11,7 @@ from workflows import views as forms
 urlpatterns = [
     path("forms/", forms.index, name="forms"),
     path("forms/templates/new/", forms.template_new, name="form-template"),
+    path("forms/templates/<uuid:template_id>/", forms.template_new, name="form-design"),
     path("forms/new/<uuid:template_id>/", forms.create, name="form-create"),
     path("forms/import/", forms.import_dxl, name="dxl-import"),
     path("forms/<uuid:pk>/", forms.detail, name="form-detail"),
@@ -20,9 +21,13 @@ urlpatterns = [
     path("forms/<uuid:pk>/drop/", forms.drop, name="form-drop"),
     path("forms/<uuid:pk>/assign/", forms.assign, name="form-assign"),
     path("forms/<uuid:pk>/participants/", forms.participants, name="form-participants"),
-    path("forms/<uuid:pk>/attachments/", forms.upload_attachment, name="form-attachment"),
+    path(
+        "forms/<uuid:pk>/attachments/", forms.upload_attachment, name="form-attachment"
+    ),
     path("attachments/<uuid:pk>/", forms.attachment, name="attachment-view"),
-    path("attachments/<uuid:pk>/pages/<int:number>/", forms.page, name="attachment-page"),
+    path(
+        "attachments/<uuid:pk>/pages/<int:number>/", forms.page, name="attachment-page"
+    ),
     path("attachments/<uuid:pk>/original/", forms.original_denied),
     path("health/", lambda request: HttpResponse("ok")),
     path("admin/", admin.site.urls),
