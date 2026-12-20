@@ -1,3 +1,9 @@
+# Configurable approval validation
+
+- In an isolated browser workspace, a designer configured a two-person parallel stage, a manager stage above 500000, a one-minute deadline, a scoped delegation, a numeric mapping from an approved purchase request and a price × quantity formula. Simulation selected only the first stage at 500000 and both at 500002.
+- Opening a new record copied 250001. Saving a quantity of 2 recalculated 500002. Two scheduler executions after the deadline produced one reminder per active reviewer and none for the manager. A delegate, the second reviewer and the manager completed the synthetic record in order. The manager deadline began only after both first-stage approvals.
+- `workflows/test_routing.py` covers concurrent signing, expiry, revocation, task identity, calculation rollback, condition selection, access checks, repeated reminders and a restore with a partially signed stage and active delegation. SQLite skips the row-lock race tests.
+
 # Dynamic form studio validation
 
 - The isolated browser exercise used synthetic data. A designer enabled the line-stop condition, checked required fields, added and moved a field, attached a visibility rule and published a seven-field V2. An existing six-field V1 record retained its original layout. Reloading preserved both selected checkboxes. The inline reader displayed the second watermarked page at 125% zoom using a two-page image fixture.

@@ -30,6 +30,7 @@
       box.checked = checked.includes(box.value);
   }
   let requestId = 0;
+  let task = null;
   let revision = 0,
     lastActivity = Date.now(),
     lastRenew = 0;
@@ -73,7 +74,8 @@
       const files = document.getElementById("file-choice");
       const staleFiles = d.attachment_count !== (files?.options?.length ?? 0);
       if (staleFiles)
-        notice.textContent = "附件已更新，請先儲存編輯中的欄位，重新整理並核對附件後再簽核。";
+        notice.textContent =
+          "附件已更新，請先儲存編輯中的欄位，重新整理並核對附件後再簽核。";
       for (const button of document.querySelectorAll(".workflow-action")) {
         const action = button.dataset.action;
         button.disabled = staleFiles || leases.size > 0 || drafts.size > 0;
@@ -88,6 +90,7 @@
       const upload = document.getElementById("upload-file");
       if (upload) upload.hidden = !d.can_edit;
       revision = d.revision;
+      task = d.task;
       document.getElementById("form-revision").textContent = "v" + revision;
       document.getElementById("form-state").textContent = labels[d.status];
       for (const c of d.cells) {
@@ -106,9 +109,16 @@
       list.replaceChildren();
       for (const a of d.approvals) {
         const p = document.createElement("p");
+        if (a.active) p.className = "active-stage";
         p.textContent =
-          `${a.position}. ${a.reviewer} · ${labels[a.status] || a.status}` +
-          (a.revision ? " · 核准 v" + a.revision : "");
+          `第 ${a.stage} 關　${a.name || ""} · ${a.reviewer} · ${labels[a.status] || a.status}` +
+          (a.actor && a.actor !== a.reviewer ? " · " + a.actor + " 代簽" : "") +
+          (a.id === task ? " · 輪到你簽核" : "") +
+          (a.active && a.due
+            ? " · 期限 " + new Date(a.due).toLocaleString("zh-TW")
+            : "") +
+          (a.reminders ? " · 催簽 " + a.reminders + " 次" : "") +
+          (a.revision ? " · v" + a.revision : "");
         list.append(p);
       }
     } catch (e) {
@@ -186,6 +196,7 @@
       try {
         await post("transition/", {
           action: b.dataset.action,
+          task,
           revision,
           note: document.getElementById("decision-note").value,
         });

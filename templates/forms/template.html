@@ -11,15 +11,20 @@
 <label>表單名稱<input name="name" id="form-name" required maxlength="180" placeholder="例如，製程異常通報" value="{{ source.name|default:'' }}" {% if source %}readonly{% endif %}></label>
 <span>{% if source %}以 v{{ source.version }} 為基礎發布新版，原有單據保留原版型。{% else %}發布後即可開單，試填內容不會儲存。{% endif %}</span></form>
 <div id="feedback" role="alert" hidden></div>
+<link rel="stylesheet" href="/static/flow.css">
+<div class="flow-nav"><a href="#studio">欄位與公式</a><a href="#routing">簽核流程與催簽</a><a href="#mapping">跨表單帶入</a>{% if user.is_superuser %}<a href="{% url 'form-delegations' %}" target="_blank">代理人管理 ↗</a>{% endif %}</div>
+<div id="studio"></div>
 <div class="studio-layout">
 <section class="sheet outline"><div class="studio-top"><h3>欄位順序</h3><small id="count"></small></div>
 <div id="outline"></div><div class="studio-top reorder"><button class="button" id="up">↑ 上移</button><button class="button" id="down">↓ 下移</button></div>
 <h3>新增欄位</h3><div id="palette"></div></section>
 <section class="sheet sample"><div class="studio-top"><h3>即時試填</h3><button id="reset-preview" class="studio-link">清空試填</button></div>
-<div id="trial"></div><div class="studio-top"><small id="trial-count"></small><button class="button" id="check">檢查必填</button></div><p id="verdict" role="status"></p></section>
+<div id="trial"></div><div class="studio-top"><small id="trial-count"></small><button class="button" id="check">檢查必填</button><button class="button primary" id="simulate">試算與模擬簽核</button></div><p id="verdict" role="status"></p></section>
 <section class="sheet inspector"><div class="studio-top"><h3>欄位設定</h3><button id="remove" class="studio-link">移除</button></div>
 <label>欄位名稱<input id="label" maxlength="100"></label>
 <label>欄位類型<select id="type"></select></label>
+<div id="formula-box"><label>計算公式（留空可手動填寫）<input id="formula" maxlength="240" placeholder="例如 qty * price"></label>
+<select id="insert-ref" aria-label="插入數字欄位"></select><p class="note">可插入前面的數字欄位。支援 + − * / 與括號。計算結果唯讀，四捨五入至小數第六位。</p></div>
 <label id="choices">選項（每行一個）<textarea id="options" rows="4"></textarea></label>
 <label class="check"><input type="checkbox" id="required">必填</label>
 <label class="check"><input type="checkbox" id="attachment">顯示時須有附件</label>
@@ -29,6 +34,18 @@
 <p class="note">可依前面的下拉選單或多選框連動。隱藏時略過必填及附件檢查。</p>
 <details><summary>Notes 欄位對應</summary><label>欄位代碼<input id="key" maxlength="64"></label><small>英文字母開頭，可含數字及底線。</small></details>
 </section></div>
+<section class="sheet flow-panel" id="routing">
+<div class="studio-top"><h3>簽核流程與催簽</h3><button class="button primary" id="add-stage">＋ 新增關卡</button></div>
+<p class="note">依序執行符合條件的關卡。同關勾選多人即為平行會簽，全員核准才進下一關，任一退回即停止。至少保留一個無條件關卡。時間從輪到該關開始計算。</p>
+<div id="stages"></div>
+</section>
+<section class="sheet flow-panel" id="mapping">
+<h3>跨表單帶入</h3><p class="note">指定來源版本後，開單時需選擇同部門、本人可讀的已核准單據。只複製對應欄位，來源後續變更不會更新這張單。</p>
+<label>來源版型<select id="origin"></select></label><div id="pairs"></div>
+<button id="add-pair" class="button">＋ 新增欄位對應</button></section>
+<div class="studio-top flow-foot"><a class="studio-link" href="#studio">↑ 回到試填</a><span>流程與欄位設定將隨版型一起發布</span><button class="button primary" id="publish-bottom">發布 v{{ next_version }}</button></div>
+{{ staff_choices|json_script:"staff-data" }}
+{{ source_choices|json_script:"source-data" }}
 {{ definition|json_script:"initial" }}
-<script src="/static/studio.js"></script>
+<script src="/static/flow.js"></script><script src="/static/studio.js?v=3"></script>
 {% endblock %}

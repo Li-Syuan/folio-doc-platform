@@ -2,10 +2,13 @@
 {% block breadcrumb %}表單與簽核{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="/static/studio.css">
+<link rel="stylesheet" href="/static/flow.css">
 <div class="studio-top"><div><div class="eyebrow">FORMS & APPROVALS</div><h1>表單與簽核</h1></div>
 <div class="actions">
+{% if user.is_superuser %}<a class="button" href="{% url 'form-delegations' %}">代理人管理</a>{% endif %}
 {% if user.is_superuser %}<a class="button" href="{% url 'dxl-import' %}">匯入 Notes DXL</a>{% endif %}
 {% if perms.workflows.add_formtemplate %}<a class="button primary" href="{% url 'form-template' %}">＋ 新增表單</a>{% endif %}</div></div>
+<section class="sheet flow-panel"><div class="studio-top"><h3>我的待簽與催簽</h3><small>含代理任務 · 每 30 秒更新</small></div><div id="task-list" aria-live="polite">讀取中…</div></section>
 <div class="catalog">
 {% for t in templates %}
 <article class="sheet">

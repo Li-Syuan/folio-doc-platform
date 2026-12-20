@@ -13,7 +13,8 @@ API 與使用者介面共用 session、CSRF、權限與 Oracle 交易。POST JSO
 | 續約 | 同上 | `action: renew`, client、token、`activity: true` 僅有實際活動時 |
 | 寫入 | 同上 | `action: save`, client、token、格子 revision、value |
 | 釋放 | 同上 | `action: release`, client、token |
-| 流程 | POST `/forms/{uuid}/transition/` | action submit/approve/reject/reopen、單據 revision、note |
+| 流程 | POST `/forms/{uuid}/transition/` | action submit/approve/reject/reopen、單據 revision、note，動態流程核准及退回另需 state 提供的 task ID |
+| 待簽 | GET `/forms/tasks/` | 本人與有效代理任務、期限、逾期與催簽次數 |
 | 中斷 | POST `/forms/{uuid}/drop/` | user ID；限管理員／擁有者 |
 
 表單版型固定於開單時。選項改變後重新取得 state，只寫入 `visible` 和 `can_edit` 都為真的欄位。多選值以換行連接各選項，與 DXL 文字列表一致。隱藏的格子傳回空字串，不代表原值已刪除。遇到 409 應重新讀取並確認，禁止直接覆蓋。

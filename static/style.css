@@ -2,3 +2,15 @@
 
 /* The component display rule must not override the HTML hidden state. */
 [hidden] { display: none !important; }
+.sidebar { overflow-y: auto; }
+#sign-alert { display:block; margin:4px 0 0 27px; color:#9c431f; font-size:12px; font-weight:600 }
+@media (min-width:701px) and (max-height:900px) {
+  .sidebar { padding-block:15px }
+  .sidebar nav a { padding-block:8px; margin-block:2px }
+  .sidebar .workspace, .sidebar .profile { margin-block:10px }
+  .sidebar .secure { display:none }
+}
+@media (max-width:700px) {
+  .sidebar .sidebar-bottom {display:block; position:absolute; right:16px;top:24px}
+  .sidebar-bottom .secure, .sidebar-bottom .profile {display:none}
+}

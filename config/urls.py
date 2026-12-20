@@ -1,15 +1,19 @@
+from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import views as auth
+from django.http import HttpResponse
 from django.urls import path
 from django.views.static import serve
-from django.conf import settings
-from django.http import HttpResponse
-from documents import views as v
+
 from documents import lifecycle as life
+from documents import views as v
 from workflows import views as forms
 
 urlpatterns = [
     path("forms/", forms.index, name="forms"),
+    path("forms/delegations/", forms.delegations, name="form-delegations"),
+    path("forms/tasks/", forms.tasks, name="form-tasks"),
+    path("forms/simulate/", forms.simulate, name="form-simulate"),
     path("forms/templates/new/", forms.template_new, name="form-template"),
     path("forms/templates/<uuid:template_id>/", forms.template_new, name="form-design"),
     path("forms/new/<uuid:template_id>/", forms.create, name="form-create"),

@@ -1,6 +1,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const fields = JSON.parse($("initial").textContent).fields;
+  const definition = JSON.parse($("initial").textContent);
+  const fields = definition.fields;
   const types = {
     text: "單行文字",
     textarea: "多行文字",
@@ -10,6 +11,13 @@
     multi: "多選框",
   };
   const values = new Map();
+  let trialRevision = 0;
+  $("trial").addEventListener("input", () => {
+    trialRevision++;
+    for (const f of fields) if (f.formula) values.delete(f);
+    for (const el of $("trial").querySelectorAll("input[readonly]"))
+      el.value = "";
+  });
   let current = fields[0],
     moving,
     dirty = false;
@@ -23,8 +31,11 @@
   function message(text = "") {
     $("feedback").textContent = text;
     $("feedback").hidden = !text;
+    if (text) $("feedback").scrollIntoView({ block: "nearest" });
   }
   function changed() {
+    trialRevision++;
+    for (const f of fields) if (f.formula) values.delete(f);
     dirty = true;
     $("verdict").textContent = "";
     message();
@@ -74,6 +85,7 @@
       const row = el("div", undefined, "trial-row");
       const title = el("div", f.label || "未命名欄位", "trial-label");
       if (f.required) title.append(el("b", " *"));
+      if (f.formula) title.append(el("small", "　自動計算"));
       if (f.attachment) title.append(el("small", "　需附件"));
       row.append(title);
       const selected = values.get(f) || [];
@@ -107,6 +119,7 @@
           if (f.type === "number") input.step = "any";
         }
         input.value = selected[0] || "";
+        if (f.formula) input.readOnly = true;
         input.oninput = () => {
           values.set(f, [input.value]);
           visibility();
@@ -180,6 +193,12 @@
     $("label").value = current.label;
     $("key").value = current.key;
     $("type").value = current.type || "text";
+    $("formula-box").hidden = current.type !== "number";
+    $("formula").value = current.formula || "";
+    $("insert-ref").replaceChildren(new Option("插入前面的數字欄位", ""));
+    for (const f of fields.slice(0, fields.indexOf(current)))
+      if (f.type === "number")
+        $("insert-ref").add(new Option(f.label + " · " + f.key, f.key));
     $("choices").hidden = !choice(current);
     $("options").value = (current.options || []).join("\n");
     $("required").checked = !!current.required;
@@ -200,6 +219,7 @@
     outline();
     preview();
     inspect();
+    flow.render();
   }
   const dependents = () => fields.filter((f) => f.when?.key === current.key);
   for (const [type, name] of Object.entries(types)) {
@@ -241,6 +261,7 @@
     changed();
     outline();
     preview();
+    flow.render();
   };
   $("key").onchange = (e) => {
     const key = e.target.value.trim();
@@ -252,6 +273,7 @@
       return message("代碼不可重複，請以英文開頭，只使用英數或底線。");
     }
     dependents().forEach((f) => (f.when.key = key));
+    flow.rename(current.key, key);
     current.key = key;
     changed();
     render();
@@ -268,6 +290,7 @@
       return message("請先解除其他欄位對此欄的顯示條件");
     }
     current.type = e.target.value;
+    if (current.type !== "number") delete current.formula;
     if (choice(current)) current.options ||= ["選項一", "選項二"];
     else delete current.options;
     values.delete(current);
@@ -297,6 +320,7 @@
     preview();
   };
   $("reset-preview").onclick = () => {
+    trialRevision++;
     values.clear();
     preview();
   };
@@ -326,7 +350,7 @@
     const error = validate();
     if (error) return message(error);
     const data = new FormData(e.target);
-    data.set("definition", JSON.stringify({ fields }));
+    data.set("definition", JSON.stringify(definition));
     const button = document.querySelector('[form="publish"]');
     button.disabled = true;
     try {
@@ -344,6 +368,55 @@
       message("無法確認發布結果，請檢查連線與登入狀態，並核對工作台版本。");
     } finally {
       button.disabled = false;
+    }
+  };
+  const flow = setupFlow(definition, changed);
+  $("publish-bottom").onclick = () => $("publish").requestSubmit();
+  $("formula").oninput = () => {
+    if ($("formula").value.trim()) current.formula = $("formula").value.trim();
+    else delete current.formula;
+    values.delete(current);
+    changed();
+    preview();
+    flow.render();
+  };
+  $("insert-ref").onchange = (e) => {
+    if (!e.target.value) return;
+    const box = $("formula");
+    box.setRangeText(
+      e.target.value,
+      box.selectionStart,
+      box.selectionEnd,
+      "end",
+    );
+    box.oninput();
+    box.focus();
+    e.target.value = "";
+  };
+  $("simulate").onclick = async () => {
+    const requested = ++trialRevision;
+    const data = Object.fromEntries(
+      fields.map((f) => [f.key, (values.get(f) || []).join("\n")]),
+    );
+    try {
+      const response = await fetch("/forms/simulate/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": document.querySelector(
+            "#publish input[name=csrfmiddlewaretoken]",
+          ).value,
+        },
+        body: JSON.stringify({ definition, values: data }),
+      });
+      const result = await response.json();
+      if (requested !== trialRevision) return;
+      for (const f of fields)
+        if (f.formula) values.set(f, [result.calculated?.[f.key] || ""]);
+      preview();
+      $("verdict").textContent = result.error || result.message;
+    } catch {
+      $("verdict").textContent = "試算失敗，請確認連線或登入狀態";
     }
   };
   render();

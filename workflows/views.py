@@ -1,6 +1,7 @@
 import hashlib
 import json
 import uuid
+from datetime import datetime
 from functools import wraps
 
 from django.contrib.auth.decorators import login_required
@@ -16,9 +17,9 @@ from django.views.decorators.http import require_POST
 from documents.models import Audit, Document, Grant
 from documents.services import allowed, require, visible
 
-from . import previews, services
+from . import previews, routing, rules, services
 from .dxl import parse_dxl
-from .models import Attachment, DxlImport, FormRecord, FormTemplate
+from .models import Attachment, Delegation, DxlImport, FormRecord, FormTemplate
 
 
 def api(view):
@@ -63,6 +64,138 @@ def index(request):
 
 
 @login_required
+def tasks(request):
+    return JsonResponse(
+        {
+            "tasks": [
+                {
+                    "url": f"/forms/{s.record_id}/",
+                    "title": s.record.document.title,
+                    "stage": s.stage_name or str(s.position),
+                    "principal": s.reviewer.username,
+                    "overdue": s.overdue,
+                    "reminders": s.reminders,
+                    "due": timezone.localtime(s.due_at).strftime("%Y/%m/%d %H:%M")
+                    if s.due_at
+                    else "",
+                }
+                for s in routing.inbox(request.user)
+            ]
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@login_required
+@require_POST
+@api
+def simulate(request):
+    if not request.user.has_perm("workflows.add_formtemplate"):
+        raise PermissionDenied
+    body = json.loads(request.body)
+    if not isinstance(body, dict) or not isinstance(body.get("values"), dict):
+        raise ValidationError("試填資料格式錯誤")
+    definition = services.validate_definition(body["definition"], publishing=True)
+    values = {f["key"]: body["values"].get(f["key"], "") for f in definition["fields"]}
+    for f in definition["fields"]:
+        if not f.get("formula"):
+            services.validate_value(f, values[f["key"]])
+    active = services.active_fields(definition, values)
+    rules.computed(definition, values, active)
+    calculated = {k: values[k] for k, f in active.items() if f.get("formula")}
+    try:
+        route = [
+            s["name"]
+            for s in definition.get("stages", [])
+            if rules.matches(s, active, values)
+        ]
+    except ValidationError as exc:
+        return JsonResponse({"calculated": calculated, "message": exc.messages[0]})
+    return JsonResponse(
+        {"calculated": calculated, "message": " → ".join(route) or "由開單者指定簽核人"}
+    )
+
+
+@login_required
+def delegations(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    error = ""
+    if request.method == "POST":
+        try:
+            with transaction.atomic():
+                if request.POST.get("revoke"):
+                    row = Delegation.objects.select_for_update().get(
+                        pk=int(request.POST["revoke"]), revoked=False
+                    )
+                    row.revoked = True
+                    row.save(update_fields=["revoked"])
+                    verb = "撤銷代理"
+                else:
+                    principal = User.objects.select_for_update().get(
+                        pk=int(request.POST["principal"]), is_active=True
+                    )
+                    agent = User.objects.get(
+                        pk=int(request.POST["agent"]), is_active=True
+                    )
+                    name = request.POST.get("template", "")
+                    if name and not FormTemplate.objects.filter(name=name).exists():
+                        raise ValidationError("版型不存在")
+                    starts, ends = [
+                        timezone.make_aware(
+                            datetime.strptime(request.POST[x], "%Y-%m-%dT%H:%M")
+                        )
+                        for x in ("starts", "ends")
+                    ]
+                    if starts >= ends or ends <= timezone.now() or principal == agent:
+                        raise ValidationError("請指定不同帳號及有效的起訖時間")
+                    overlap = Delegation.objects.filter(
+                        principal=principal,
+                        revoked=False,
+                        starts__lt=ends,
+                        ends__gt=starts,
+                    )
+                    if name:
+                        overlap = overlap.filter(
+                            template_name__in=["", name]
+                        ) | overlap.filter(template_name__isnull=True)
+                    if overlap.exists():
+                        raise ValidationError("此簽核人的代理時段已重疊")
+                    row = Delegation.objects.create(
+                        principal=principal,
+                        agent=agent,
+                        template_name=name,
+                        starts=starts,
+                        ends=ends,
+                    )
+                    verb = "設定代理"
+                Audit.objects.create(
+                    user=request.user,
+                    action=f"{verb} #{row.pk} · {row.principal_id} → {row.agent_id}",
+                )
+            return redirect("form-delegations")
+        except (KeyError, ValueError, ObjectDoesNotExist, ValidationError) as exc:
+            error = (
+                exc.messages[0]
+                if isinstance(exc, ValidationError)
+                else "請確認帳號與時間"
+            )
+    return render(
+        request,
+        "forms/delegations.html",
+        {
+            "error": error,
+            "people": User.objects.filter(is_active=True).order_by("username"),
+            "names": FormTemplate.objects.values_list("name", flat=True).distinct(),
+            "rows": Delegation.objects.select_related("principal", "agent").order_by(
+                "-id"
+            ),
+            "now": timezone.now(),
+        },
+    )
+
+
+@login_required
 def template_new(request, template_id=None):
     if not request.user.has_perm("workflows.add_formtemplate"):
         raise PermissionDenied
@@ -76,7 +209,7 @@ def template_new(request, template_id=None):
     if request.method == "POST":
         try:
             definition = services.validate_definition(
-                json.loads(request.POST["definition"])
+                json.loads(request.POST["definition"]), publishing=True
             )
             name = request.POST.get("name", "").strip()
             if not 1 <= len(name) <= 180 or (source and name != source.name):
@@ -120,6 +253,26 @@ def template_new(request, template_id=None):
         "forms/template.html",
         {
             "source": source,
+            "staff_choices": list(
+                User.objects.filter(is_active=True)
+                .order_by("username")
+                .values("id", "username")
+            ),
+            "source_choices": [
+                {
+                    "id": str(t.pk),
+                    "title": f"{t.name} · v{t.version}",
+                    "fields": [
+                        {
+                            "key": f["key"],
+                            "label": f["label"],
+                            "type": f.get("type", "text"),
+                        }
+                        for f in t.definition["fields"]
+                    ],
+                }
+                for t in FormTemplate.objects.order_by("name", "-version")
+            ],
             "editions": editions,
             "latest": latest,
             "next_version": latest.version + 1 if latest else 1,
@@ -142,6 +295,8 @@ def template_new(request, template_id=None):
 @login_required
 def create(request, template_id):
     template = get_object_or_404(FormTemplate, pk=template_id)
+    stages = template.definition.get("stages", [])
+    lookup = template.definition.get("lookup")
     if FormTemplate.objects.filter(
         name=template.name, version__gt=template.version
     ).exists():
@@ -158,8 +313,15 @@ def create(request, template_id):
                     pk__in=request.POST.getlist("reviewers"), is_active=True
                 ).order_by("pk")
             )
-            if not reviewers:
+            if stages and request.POST.getlist("reviewers"):
+                raise ValidationError("此版型依管理員設定簽核，不可自行更改")
+            if not reviewers and not stages:
                 raise ValidationError("請至少指定一位簽核人")
+            readers = list(
+                User.objects.filter(
+                    pk__in=request.POST.getlist("readers"), is_active=True
+                )
+            )
             editors = list(
                 User.objects.filter(
                     pk__in=request.POST.getlist("editors"), is_active=True
@@ -167,10 +329,23 @@ def create(request, template_id):
             )
             # Creation gives selected participants explicit read/edit grants.
             with transaction.atomic():
+                values, provenance = {}, {}
+                if lookup:
+                    values, provenance = rules.import_values(
+                        request.user, lookup, request.POST.get("source"), group
+                    )
                 record = services.create_record(
-                    request.user, template, request.POST.get("title", ""), group
+                    request.user,
+                    template,
+                    request.POST.get("title", ""),
+                    group,
+                    values=values,
                 )
-                for user in {u.pk: u for u in editors + reviewers}.values():
+                if provenance:
+                    services.record_event(
+                        record, request.user, "fields_imported", provenance
+                    )
+                for user in {u.pk: u for u in editors + reviewers + readers}.values():
                     if user.pk != request.user.pk:
                         Grant.objects.create(
                             document=record.document,
@@ -189,6 +364,7 @@ def create(request, template_id):
                     {
                         "editors": [u.pk for u in editors],
                         "reviewers": [u.pk for u in reviewers],
+                        "readers": [u.pk for u in readers],
                     },
                 )
             return redirect("form-detail", pk=record.pk)
@@ -199,6 +375,10 @@ def create(request, template_id):
         "forms/create.html",
         {
             "template": template,
+            "sources": rules.sources(request.user, lookup) if lookup else [],
+            "configured": User.objects.filter(
+                pk__in=[uid for stage in stages for uid in stage["reviewers"]]
+            ),
             "groups": groups,
             "users": User.objects.filter(is_active=True).exclude(pk=request.user.pk),
             "error": error,
@@ -256,6 +436,7 @@ def state(request, pk):
                 "value": cell.value if cell.key in active else "",
                 "revision": cell.revision,
                 "can_edit": cell.key in active
+                and not active[cell.key].get("formula")
                 and editable
                 and (not cell.editors or request.user.pk in cell.editors),
                 "holder": cell.lock_user.username
@@ -269,27 +450,33 @@ def state(request, pk):
                 else None,
             }
         )
+    steps = list(record.approvals.select_related("reviewer", "acted_by"))
+    task = routing.decision(request.user, record, steps, now)
+    pending = routing.current(steps) if record.status == "review" else []
     return JsonResponse(
         {
             "revision": record.document.revision,
             "status": record.status,
             "attachment_count": record.attachments.count(),
             "can_edit": editable,
-            "can_decide": record.status == "review"
-            and record.document.owner_id != request.user.pk
-            and record.approvals.filter(status="pending")
-            .values_list("reviewer_id", flat=True)
-            .first()
-            == request.user.pk,
+            "can_decide": bool(task),
+            "task": task.pk if task else None,
             "cells": rows,
             "approvals": [
                 {
                     "reviewer": a.reviewer.username,
+                    "id": a.pk,
+                    "stage": routing.stage_id(a),
+                    "name": a.stage_name,
+                    "active": a in pending,
+                    "actor": a.acted_by.username if a.acted_by_id else "",
+                    "due": a.due_at.isoformat() if a.due_at else "",
+                    "reminders": a.reminders,
                     "status": a.status,
                     "position": a.position,
                     "revision": a.revision,
                 }
-                for a in record.approvals.select_related("reviewer")
+                for a in steps
             ],
         }
     )
@@ -322,8 +509,16 @@ def cell(request, pk, key):
 @api
 def transition(request, pk):
     body = json.loads(request.body)
+    if not isinstance(body, dict) or not isinstance(body.get("note", ""), str):
+        raise ValidationError("簽核資料格式錯誤")
     record = services.transition(
-        request.user, pk, body.get("action"), body.get("revision"), body.get("note", "")
+        request.user,
+        pk,
+        body.get("action"),
+        body.get("revision"),
+        body.get("note", ""),
+        body.get("task"),
+        require_task=True,
     )
     return JsonResponse({"status": record.status})
 
@@ -350,6 +545,10 @@ def assign(request, pk):
             raise PermissionDenied
         target = User.objects.get(pk=int(body["user"]), is_active=True)
         key = body["field"]
+        if any(
+            f["key"] == key and f.get("formula") for f in record.definition["fields"]
+        ):
+            raise ValidationError("計算欄位不可指派")
         cell = record.cells.get(key=key)
         if not allowed(target, doc, "edit"):
             raise ValidationError("成員尚無單據編輯權限")
@@ -379,9 +578,13 @@ def participants(request, pk):
         ):
             raise services.Conflict("請先重新開啟填寫並釋放所有欄位")
         reviewer_ids = [int(x) for x in request.POST.getlist("reviewers")]
+        reader_ids = [int(x) for x in request.POST.getlist("readers")]
+        dynamic = bool(record.definition.get("stages"))
+        if dynamic and reviewer_ids:
+            raise ValidationError("不可取代版型簽核流程")
         editor_ids = [int(x) for x in request.POST.getlist("editors")]
         if (
-            not reviewer_ids
+            (not reviewer_ids and not dynamic)
             or len(set(reviewer_ids)) != len(reviewer_ids)
             or doc.owner_id in reviewer_ids
         ):
@@ -389,10 +592,10 @@ def participants(request, pk):
         users = {
             u.pk: u
             for u in User.objects.filter(
-                pk__in=set(reviewer_ids + editor_ids), is_active=True
+                pk__in=set(reviewer_ids + editor_ids + reader_ids), is_active=True
             )
         }
-        if set(users) != set(reviewer_ids + editor_ids):
+        if set(users) != set(reviewer_ids + editor_ids + reader_ids):
             raise ValidationError("成員不存在或已停用")
         doc.grants.all().delete()
         for user_id in users:
@@ -411,7 +614,7 @@ def participants(request, pk):
             record,
             request.user,
             "participants_assigned",
-            {"editors": editor_ids, "reviewers": reviewer_ids},
+            {"editors": editor_ids, "reviewers": reviewer_ids, "readers": reader_ids},
         )
     return redirect("form-detail", pk=pk)
 
@@ -527,6 +730,10 @@ def import_dxl(request):
                 template = get_object_or_404(
                     FormTemplate, pk=request.POST.get("template")
                 )
+                if template.definition.get("lookup"):
+                    raise ValidationError(
+                        "此版型需選擇已核准的來源單據，請使用開單頁，或使用專用的 DXL 匯入版型"
+                    )
                 group = get_object_or_404(Group, pk=request.POST.get("department"))
                 with transaction.atomic():
                     batch = DxlImport(

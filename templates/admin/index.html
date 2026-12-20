@@ -1,0 +1,18 @@
+{% extends "admin/index.html" %}
+{% block content %}
+{% if perms.workflows.add_formtemplate %}
+<div class="module">
+  <table>
+    <caption>表單與簽核管理</caption>
+    <tbody>
+      <tr><th scope="row"><a href="{% url 'forms' %}">版型、計算公式與跨表單帶入</a></th>
+        <td><a href="{% url 'form-template' %}" class="addlink">新增表單</a></td></tr>
+      <tr><th scope="row"><a href="{% url 'forms' %}">動態簽核、平行會簽與催簽</a></th>
+        <td>選取版型的「設計表單」</td></tr>
+      {% if user.is_superuser %}<tr><th scope="row"><a href="{% url 'form-delegations' %}">簽核代理人</a></th><td>設定時段與撤銷</td></tr>{% endif %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{{ block.super }}
+{% endblock %}

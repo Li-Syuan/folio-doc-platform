@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% block breadcrumb %}表單與簽核 / 代理人管理{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/studio.css"><link rel="stylesheet" href="/static/flow.css">
+<a class="studio-link" href="{% url 'forms' %}">← 表單與簽核</a><h1>簽核代理人</h1>
+<form class="panel" method="post">{% csrf_token %}
+<p>依台北時間生效，結束時間一到即失效。代理不授予閱覽權，不可轉委託。本人仍可簽核，先完成者為準。開單者、同流程其他簽核人和已代簽過的人不能代簽。</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<div class="flow-grid">
+<label>原簽核人<select name="principal" required><option value="">請選擇</option>{% for u in people %}<option value="{{ u.pk }}">{{ u.username }}</option>{% endfor %}</select></label>
+<label>代理人<select name="agent" required><option value="">請選擇</option>{% for u in people %}<option value="{{ u.pk }}">{{ u.username }}</option>{% endfor %}</select></label>
+<label>適用表單<select name="template"><option value="">所有表單</option>{% for name in names %}<option>{{ name }}</option>{% endfor %}</select></label></div>
+<div class="flow-grid"><label>開始時間<input type="datetime-local" name="starts" required></label><label>結束時間<input type="datetime-local" name="ends" required></label>
+<button class="button primary">建立代理</button></div></form>
+<section class="sheet flow-panel"><h3>代理紀錄</h3>
+{% for r in rows %}<div class="task-row"><strong>{{ r.principal }} → {{ r.agent }}</strong><span>{{ r.template_name|default:"所有表單" }} · {{ r.starts|date:"Y/m/d H:i" }} 至 {{ r.ends|date:"Y/m/d H:i" }}</span>
+{% if r.revoked %}已撤銷{% elif r.ends <= now %}已到期{% else %}{% if r.starts > now %}尚未生效{% else %}代理中{% endif %}<form method="post">{% csrf_token %}<button class="button" name="revoke" value="{{ r.pk }}">撤銷代理</button></form>{% endif %}</div>{% empty %}<p>尚無代理紀錄。</p>{% endfor %}</section>{% endblock %}

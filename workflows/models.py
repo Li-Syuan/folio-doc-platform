@@ -1,6 +1,7 @@
 import uuid
-from django.db import models
+
 from django.conf import settings
+from django.db import models
 from django.utils import timezone
 
 
@@ -70,6 +71,14 @@ class FormApproval(models.Model):
     status = models.CharField(max_length=12, default="pending")
     revision = models.PositiveIntegerField(null=True)
     decided_at = models.DateTimeField(null=True)
+    stage = models.PositiveIntegerField(default=0)
+    stage_name = models.CharField(max_length=80, blank=True)
+    acted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, related_name="+", on_delete=models.PROTECT
+    )
+    due_at = models.DateTimeField(null=True)
+    remind_at = models.DateTimeField(null=True, db_index=True)
+    reminders = models.PositiveIntegerField(default=0)
 
     class Meta:
         ordering = ["position"]
@@ -78,6 +87,19 @@ class FormApproval(models.Model):
                 fields=["record", "position"], name="one_approval_position"
             )
         ]
+
+
+class Delegation(models.Model):
+    principal = models.ForeignKey(
+        settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT
+    )
+    agent = models.ForeignKey(
+        settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT
+    )
+    starts = models.DateTimeField()
+    ends = models.DateTimeField()
+    revoked = models.BooleanField(default=False)
+    template_name = models.CharField(max_length=180, blank=True)
 
 
 class FormEvent(models.Model):

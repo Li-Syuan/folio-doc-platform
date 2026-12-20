@@ -4,30 +4,32 @@ The worker holds the workspace lock across these operations. The web process
 cannot mutate metadata or files while a snapshot or restore is in progress.
 """
 
-from datetime import datetime, timedelta
 import hashlib
 import json
-from pathlib import Path, PurePosixPath
 import re
 import uuid
 import zipfile
+from datetime import datetime, timedelta
+from pathlib import Path, PurePosixPath
+
 from django.apps import apps
 from django.conf import settings
+from django.contrib.sessions.models import Session
 from django.core import serializers
-from django.core.serializers.json import DjangoJSONEncoder
 from django.core.files.storage import default_storage
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
-from django.contrib.sessions.models import Session
 from django.utils import timezone
+
 from .maintenance_lock import lock
 from .models import (
+    BackupArchive,
     Document,
     Draft,
     FileDeletion,
-    MaintenancePolicy,
     MaintenanceJob,
-    BackupArchive,
+    MaintenancePolicy,
 )
 
 LABELS = [
@@ -44,6 +46,7 @@ LABELS = [
     "workflows.formrecord",
     "workflows.formcell",
     "workflows.formapproval",
+    "workflows.delegation",
     "workflows.formevent",
     "workflows.attachment",
 ]
@@ -190,7 +193,14 @@ def validate_backup(name):
             if archive.getinfo(required).file_size > 50 * 1024**2:
                 raise ValueError("Backup metadata too large")
         manifest = json.loads(archive.read("manifest.json"))
-        if manifest.get("format") != 1 or manifest.get("schema") != schema():
+        current_schema = schema()
+        compatible = [current_schema]
+        # 0004 only adds nullable/defaulted fields and an empty delegation table.
+        if "workflows:0004_approval_routing" in current_schema:
+            compatible.append(
+                [x for x in current_schema if x != "workflows:0004_approval_routing"]
+            )
+        if manifest.get("format") != 1 or manifest.get("schema") not in compatible:
             raise ValueError("Backup schema does not match this installation")
         hashes = manifest["sha256"]
         if set(archive.namelist()) != set(hashes) | {"manifest.json"}:
@@ -219,6 +229,7 @@ def validate_backup(name):
         if expected_files != set(hashes) - {"snapshot.json"}:
             raise ValueError("Referenced files do not match backup")
         from django.utils.dateparse import parse_datetime
+
         from workflows.models import FormEvent
         from workflows.services import event_digest
 
@@ -408,6 +419,10 @@ def run_tick():
             .first()
         )
         if not job:
+            from workflows.routing import send_reminders
+
+            with lock(exclusive=False):
+                send_reminders()
             return False
         job.status = "running"
         job.started_at = now

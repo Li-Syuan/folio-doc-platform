@@ -12,6 +12,7 @@ from django.utils import timezone
 from documents.models import Document
 from documents.services import allowed, require, save_version
 
+from . import routing, rules
 from .models import FormApproval, FormCell, FormEvent, FormRecord
 
 
@@ -19,7 +20,7 @@ class Conflict(Exception):
     pass
 
 
-def validate_definition(definition):
+def validate_definition(definition, publishing=False):
     fields = definition.get("fields", []) if isinstance(definition, dict) else []
     if not isinstance(fields, list) or not 1 <= len(fields) <= 100:
         raise ValidationError("版型需要 1–100 個欄位")
@@ -82,6 +83,7 @@ def validate_definition(definition):
                     f"{f['label']} 的顯示條件必須使用前面選單的有效選項"
                 )
         names[key] = f
+    rules.validate_rules(definition, names, publishing)
     return definition
 
 
@@ -105,6 +107,10 @@ def validate_submission(record):
         validate_value(field, values[key], required=True)
         if field.get("attachment") and not record.attachments.exists():
             raise ValidationError(f"{field['label']} 顯示時需至少一份附件")
+    if rules.computed(
+        record.definition, values, active_fields(record.definition, values)
+    ):
+        raise ValidationError("計算欄位與目前數值不符，請重新儲存")
 
 
 def validate_value(field, value, required=False):
@@ -190,11 +196,21 @@ def snapshot(record, user):
 
 def invalidate_approvals(record, user):
     if record.status == "review":
+        if record.definition.get("stages"):
+            # The new content may require a different route. Do not retain a
+            # pending task or a deadline for the previous revision.
+            record.approvals.all().delete()
+            record.status = "draft"
+            record.save(update_fields=["status"])
+            record_event(record, user, "route_reset", {"reason": "content_changed"})
+            return
         if record.approvals.filter(status="approved").exists():
             record_event(
                 record, user, "approvals_invalidated", {"reason": "content_changed"}
             )
-        record.approvals.update(status="pending", revision=None, decided_at=None)
+        record.approvals.update(
+            status="pending", revision=None, decided_at=None, acted_by=None
+        )
 
 
 @transaction.atomic
@@ -227,8 +243,15 @@ def create_record(
         source_unid=source_unid or None,
         source_items=source_items or {},
     )
+    initial = {
+        f["key"]: str((values or {}).get(f["key"], "")) for f in definition["fields"]
+    }
+    calculated = rules.computed(
+        definition, initial.copy(), active_fields(definition, initial)
+    )
+    initial.update(calculated)
     for field in definition["fields"]:
-        value = str((values or {}).get(field["key"], ""))
+        value = initial[field["key"]]
         validate_value(field, value)
         FormCell.objects.create(
             record=record,
@@ -257,6 +280,10 @@ def create_record(
 def can_edit_cell(user, record, cell):
     return (
         record.status != "approved"
+        and not any(
+            f.get("formula") and f["key"] == cell.key
+            for f in record.definition["fields"]
+        )
         and allowed(user, record.document, "edit")
         and (not cell.editors or user.pk in cell.editors)
     )
@@ -347,6 +374,13 @@ def cell_action(
         cell.value = value
         cell.revision += 1
         cell.save(update_fields=["value", "revision"])
+        changes = rules.computed(
+            record.definition, values, active_fields(record.definition, values)
+        )
+        for result in record.cells.filter(key__in=changes):
+            result.value = changes[result.key]
+            result.revision += 1
+            result.save(update_fields=["value", "revision"])
         invalidate_approvals(record, user)
         snapshot(record, user)
         record_event(
@@ -358,6 +392,7 @@ def cell_action(
                 "before": before,
                 "after": value,
                 "cell_revision": cell.revision,
+                "computed": changes,
             },
         )
     elif action != "release":
@@ -372,7 +407,9 @@ def cell_action(
 
 
 @transaction.atomic
-def transition(user, pk, action, revision, note=""):
+def transition(
+    user, pk, action, revision, note="", step_id=None, *, require_task=False
+):
     record, doc = get_locked(user, pk)
     record.document = doc
     if str(doc.revision) != str(revision):
@@ -382,21 +419,31 @@ def transition(user, pk, action, revision, note=""):
         and record.cells.filter(lock_until__gt=timezone.now()).exists()
     ):
         raise Conflict("仍有欄位編輯中，請先儲存或釋放")
+    detail = {}
     if action == "submit":
         require(user, doc, "edit")
         if record.status not in {"draft", "rejected"}:
             raise Conflict("目前不可送審")
-        if not record.approvals.exists():
-            raise ValidationError("尚未指定簽核人")
         validate_submission(record)
-        record.approvals.update(status="pending", revision=None, decided_at=None)
+        routing.prepare(record, user)
         record.status = "review"
     elif action in {"approve", "reject"}:
-        step = record.approvals.filter(status="pending").first()
-        if record.status != "review" or not step:
+        steps = list(record.approvals.select_related("reviewer"))
+        if record.status != "review" or not routing.current(steps):
             raise Conflict("目前沒有待簽核步驟")
-        if step.reviewer_id != user.pk or doc.owner_id == user.pk:
+        step = routing.decision(user, record, steps, timezone.now(), locking=True)
+        if not step:
             raise PermissionDenied
+        if (
+            step_id is not None or (require_task and record.definition.get("stages"))
+        ) and str(step_id) != str(step.pk):
+            raise Conflict("簽核任務已更新，請重新核對")
+        detail = {
+            "reviewer": step.reviewer_id,
+            "actor": user.pk,
+            "stage": routing.stage_id(step),
+            "delegated": step.reviewer_id != user.pk,
+        }
         if action == "approve":
             validate_submission(record)
         if action == "reject" and not note.strip():
@@ -404,20 +451,31 @@ def transition(user, pk, action, revision, note=""):
         step.status = "approved" if action == "approve" else "rejected"
         step.revision = doc.revision
         step.decided_at = timezone.now()
+        step.acted_by = user
+        step.remind_at = None
         step.save()
         if action == "reject":
             record.status = "rejected"
         elif not record.approvals.filter(status="pending").exists():
             record.status = "approved"
+        else:
+            routing.start_stage(record, timezone.now())
     elif action == "reopen":
         if doc.owner_id != user.pk and not user.is_superuser:
             raise PermissionDenied
         record.status = "draft"
-        record.approvals.update(status="pending", revision=None, decided_at=None)
+        if record.definition.get("stages"):
+            record.approvals.all().delete()
+        else:
+            record.approvals.update(
+                status="pending", revision=None, decided_at=None, acted_by=None
+            )
     else:
         raise ValidationError("不支援的操作")
     record.save(update_fields=["status"])
-    record_event(record, user, action, {"note": note[:4000], "status": record.status})
+    record_event(
+        record, user, action, {"note": note[:4000], "status": record.status, **detail}
+    )
     return record
 
 
