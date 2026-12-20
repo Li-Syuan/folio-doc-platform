@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -40,7 +41,20 @@ def check(job):
             log.seek(max(0, log.tell() - 8192))
             tail = log.read()
         passed = run.returncode == 0 and tail.strip().endswith(b"PASS agent_check all")
-        return {"status": "passed" if passed else "failed", "sha": result["sha"]}
+        result = {"status": "passed" if passed else "failed", "sha": result["sha"]}
+        if not passed:
+            # Never return raw log text, exception messages, file contents or environment.
+            tests = re.findall(
+                rb"(?m)^(?:FAIL|ERROR): (test_[A-Za-z0-9_]{1,100}) ", tail
+            )
+            kinds = re.findall(
+                rb"(?m)^(AssertionError|RuntimeError|SyntaxError|NameError|ImportError|TypeError|ValueError|KeyError|AttributeError|IndentationError)[:\n]",
+                tail,
+            )
+            result["diagnostic"] = (
+                " ".join(x.decode() for x in [*tests[:2], *kinds[:1]]) or "check_failed"
+            )
+        return result
 
 
 def main():

@@ -50,6 +50,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "data/db.sqlite3",
+        # Serialize writers before reading a job to avoid SQLite lock upgrades
+        # racing with the independent deployment monitor.
+        "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
     }
 }
 if os.getenv("POSTGRES_HOST"):

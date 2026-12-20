@@ -44,11 +44,12 @@ def exercise():
             f"timed out {list(AgentRequest.objects.values_list('state', 'result'))}, {ReleaseState.objects.values('phase', 'message').first()}"
         )
 
-    def submit(file, before, after):
+    def submit(file, before, after, version=0):
         b.post(
             path,
             data={
                 "action": "propose",
+                "policy_version": version,
                 "summary": "release smoke",
                 "suite": "admin",
                 "path": file,
@@ -63,7 +64,7 @@ def exercise():
                 .exclude(state__in=["queued", "running"])
                 .exists()
             ),
-            380,
+            760,
         )
         row.refresh_from_db()
         print(row.pk, row.state, row.result, flush=True)
@@ -100,7 +101,37 @@ def exercise():
     assert bad.state == "failed" and bad.result.startswith("隔離測試失敗"), bad.result
     assert not state().active
     a.post(path, status=400, data={"action": "approve", "ticket": bad.pk})
-    good = submit("templates/operations.html", ">OPERATIONS<", ">" + marker + "<")
+    a.post(
+        path,
+        data={
+            "action": "repair",
+            "base": 0,
+            "max_files": 2,
+            "enabled": "on",
+            "retries": 1,
+            "mode": "chat",
+            "model": "fixture",
+            "base_url": "https://127.0.0.1:9443/v1",
+            "timeout_seconds": 10,
+            "run_timeout_seconds": 30,
+            "max_context_chars": 5000,
+        },
+    )
+    good = submit(
+        ["workflows/operations.py", "templates/operations.html"],
+        ["def dashboard(request):", ">OPERATIONS<"],
+        [
+            "def dashboard(request):\n    raise RuntimeError('repair smoke failure')",
+            ">" + marker + "<",
+        ],
+        1,
+    )
+    assert len(good.change["history"]) == 1 and "repaired by fixture" in good.patch
+    assert (
+        good.change["history"][0]["sha"] != good.tested
+        and good.patch.count("--- a/") == 2
+    )
+    print("HTTPS automatic repair and isolated multi-file retest OK", flush=True)
     assert good.state == "ready" and good.tested and good.baseline != good.tested
     assert marker not in a.get("/admin/operations/").text
     b.post(
@@ -117,6 +148,7 @@ def exercise():
     )
     wait_for(lambda: live() and marker in a.get("/admin/operations/").text)
     assert state().active["sha"] == good.tested
+    assert len(state().active["files"]) == 2
     assert "一鍵回復上一版程式" in a.get(path).text
     print("HTTP deployed", good.tested[:12], flush=True)
     a.post(
@@ -158,7 +190,7 @@ assert os.statvfs('/jobs').f_flag & os.ST_RDONLY
 assert not any(os.path.exists(name) for name in [
     '/app/data', '/app/.env', '/app/.git', '/app/.credentials.local', '/var/run/docker.sock'
 ])
-assert not any(k.startswith(('DJANGO_', 'FOLIO_', 'ORACLE_', 'ONLYOFFICE_')) for k in os.environ)
+assert not any(k.startswith(('DJANGO_', 'FOLIO_', 'ORACLE_', 'ONLYOFFICE_', 'UNITHELPER_')) for k in os.environ)
 status = dict(line.split(':', 1) for line in pathlib.Path('/proc/self/status').read_text().splitlines())
 assert int(status['CapEff'],16) == 0 and int(status['NoNewPrivs']) == 1
 print('Isolation checks OK')

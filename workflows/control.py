@@ -11,11 +11,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods
 
 from documents.models import Audit
 
-from . import agent_jobs, handover, releases
+from . import agent_jobs, agent_keys, handover, releases, repair
 from . import governance as gov
 from .models import AgentRequest, ControlRevision, Departure, FormTemplate
 
@@ -125,6 +126,14 @@ def render_tab(request, tab, tabs, **ctx):
                 )
             else:
                 rows = rows.filter(author=request.user)
+            version, policy = gov.current("repair")
+            ctx.update(
+                max_files=policy["max_files"],
+                auto_repair=policy["enabled"],
+                policy_version=version,
+            )
+            if request.user.is_superuser:
+                ctx.update(repair_policy=policy, repair_version=version)
             page = Paginator(rows, 10).get_page(request.GET.get("page"))
             for row in page:
                 row.label = agent_jobs.STATES[row.state]
@@ -155,7 +164,17 @@ def action(request, tab, tabs):
         return "提案已排入測試，請稍後重新整理。"
     if not user.is_superuser:
         raise PermissionDenied
-    if command == "edit" and tab == post["scope"]:
+    if command == "repair" and tab == "agents":
+        config = repair.configuration(post)
+        agent_keys.prepare(request, config, gov.current("repair")[1])
+        gov.publish(
+            user,
+            "repair",
+            config,
+            "調整多檔與模型設定",
+            post["base"],
+        )
+    elif command == "edit" and tab == post["scope"]:
         gov.edit(user, post)
     elif command == "restore" and tab == "versions":
         gov.lock_settings()
@@ -193,6 +212,7 @@ def action(request, tab, tabs):
 
 @login_required
 @never_cache
+@sensitive_post_parameters("api_key")
 @require_http_methods(["GET", "POST"])
 def center(request):
     tabs = tabs_for(request.user)

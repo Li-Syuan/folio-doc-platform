@@ -39,6 +39,7 @@ MODULES = {
 }
 
 ALLOWED = {p for _, paths in MODULES.values() for p in paths}
+MAX_FILES = 8
 MAX_BYTES = 4 * 1024 * 1024
 
 
@@ -125,20 +126,50 @@ def apply_change(source, path, change):
     return updated, patch
 
 
+def edits(path, suite, change):
+    """Read both legacy one-file edits and bundles. Never forward retry metadata."""
+    first = {
+        "path": path,
+        "suite": suite,
+        "before": change["before"],
+        "after": change["after"],
+    }
+    items = [first, *change.get("extra", [])]
+    if len(items) > MAX_FILES or len({item["path"] for item in items}) != len(items):
+        raise ValueError("Repeated file or too many files")
+    for item in items:
+        if set(item) != set(first) or not all(
+            isinstance(v, str) for v in item.values()
+        ):
+            raise ValueError("Invalid edit")
+        if item["path"] not in MODULES[item["suite"]][1]:
+            raise ValueError("Wrong module")
+        if len(items) > 1 and not item["before"]:
+            raise ValueError("Empty edit")
+    return items
+
+
+def bundle(root, overrides, items):
+    files = overrides.copy()
+    patches = []
+    for item in items:
+        path = item["path"]
+        original = files[path] if path in files else read(root, path)
+        value, patch = apply_change(original, path, item)
+        if patch:
+            files[path] = value
+            patches.append(patch)
+    return files, "".join(patches)
+
+
 def candidate(root, job, directory=None):
-    """Apply the precise edit and require a byte-for-byte match to the review diff."""
-    path = job["path"]
-    if path not in MODULES[job["suite"]][1]:
-        raise ValueError("Wrong module")
-    files = job["files"].copy()
-    if tree(root, files) != job["base"]:
+    """Apply all edits to one base and require an exact match to the review diff."""
+    items = edits(job["path"], job["suite"], job["change"])
+    if tree(root, job["files"]) != job["base"]:
         raise ValueError("Stale base")
-    original = files[path] if path in files else read(root, path)
-    value, patch = apply_change(original, path, job["change"])
+    files, patch = bundle(root, job["files"], items)
     if patch != job["patch"]:
         raise ValueError("Changed diff")
-    if patch:
-        files[path] = value
     return {"files": files, "sha": tree(root, files, directory)}
 
 

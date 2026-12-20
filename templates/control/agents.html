@@ -8,6 +8,29 @@
 <input type="hidden" name="token" value="{{ release.token }}">
 <button class="danger" name="action" value="rollback">一鍵回復上一版程式</button>　保留單據及設定，服務會短暫重啟。</form>{% endif %}
 </article>
+<article>
+<div class="ctl-header"><h3>多檔與模型設定 <small>v{{ repair_version }}</small></h3>
+<span class="ctl-tag">自動修正{% if auto_repair %}已啟用{% else %}已關閉{% endif %}</span></div>
+<form method="post">{% csrf_token %}<input type="hidden" name="base" value="{{ repair_version }}">
+<div class="ctl-grid">
+<label>每案檔案上限（1–8）<input type="number" min="1" max="8" required name="max_files" value="{{ max_files }}"></label>
+<label>最多自動修正幾次（1–3）<input type="number" name="retries" required min="1" max="3" value="{{ repair_policy.retries }}"></label>
+<label>公司 API 協定<select name="mode"><option value="assistants" {% if repair_policy.mode == "assistants" %}selected{% endif %}>Assistants v2</option><option value="chat" {% if repair_policy.mode == "chat" %}selected{% endif %}>Chat Completions</option></select></label>
+<label>HTTPS 根網址（含 API 版本路徑）<input type="url" name="base_url" value="{{ repair_policy.base_url }}" placeholder="https://assistant.example.internal/v1"></label>
+<label>Assistant ID（Assistants 必填）<input name="assistant_id" maxlength="180" value="{{ repair_policy.assistant_id }}"></label>
+<label>模型名稱（Chat 必填）<input name="model" maxlength="180" value="{{ repair_policy.model }}"></label>
+<label>請求逾時秒數（1–120）<input name="timeout_seconds" type="number" min="1" max="120" required value="{{ repair_policy.timeout_seconds }}"></label>
+<label>整輪模型等候秒數（1–600）<input name="run_timeout_seconds" type="number" min="1" max="600" required value="{{ repair_policy.run_timeout_seconds }}"></label>
+<label>上下文字數上限（1–50000）<input name="max_context_chars" type="number" min="1" max="50000" required value="{{ repair_policy.max_context_chars }}"></label>
+</div>
+{% if request.is_secure %}
+<label>公司 API 金鑰<input type="password" name="api_key" maxlength="4096" autocomplete="new-password" placeholder="留空保留原設定，儲存後不回顯"></label>
+{% if repair_policy.credential %}<label><input type="checkbox" name="forget_key"> 移除後台金鑰並改用主機設定</label>{% endif %}
+{% else %}<p>請從內網 HTTPS 管理金鑰。</p>{% endif %}
+<p>金鑰來源　{% if repair_policy.credential %}後台專用金鑰卷{% else %}主機環境（需預先配置）{% endif %}。啟用後，新提案可能將摘要、原文、替換內容和失敗類別送往公司模型。</p>
+<label><input type="checkbox" name="enabled" {% if auto_repair %}checked{% endif %}> 測試失敗時允許公司模型自動修正並重新測試</label>
+<button name="action" value="repair">儲存模型與檔案設定</button>　<a href="?tab=versions&amp;scope=repair">設定歷史</a>
+</form></article>
 <article><h3>允許的模組與測試 <small>v{{ base }}</small></h3>
 <p>先在角色權限勾選「維護提案」，再指定該帳號的檔案範圍。超級管理員可提交所有模組，但不可核准自己的提案。</p>
 <form method="post">{% include "control/edit.html" %}
@@ -16,21 +39,37 @@
 <button>儲存授權</button> <button name="remove" value="1" class="secondary">撤銷授權</button></form>
 {% for person,choices in profiles %}<p>{{ person }}　{{ choices|join:"、" }}</p>{% endfor %}</article>
 {% endif %}
-<article><h3>送出單檔提案或執行測試</h3>
-<p>隔離容器會先套用修改，再跑 Django 與 JavaScript 全套測試。測試通過後由另一位管理員審查及部署。禁止填入密碼或真實單據。</p>
-{% for key,entry in available.items %}
-<details><summary>{{ entry.0 }} · {{ key }}</summary>
-<form method="post">{% csrf_token %}<input type="hidden" name="suite" value="{{ key }}">
-<label>目標檔案<select name="path">{% for path in entry.1 %}<option>{{ path }}</option>{% endfor %}</select></label>
-<label>任務摘要<input required name="summary" maxlength="200"></label>
+<article><div class="ctl-header"><h3>提交維護提案</h3><span class="ctl-tag">每案最多 {{ max_files }} 個檔案</span></div>
+<p>每個檔案提供一段唯一原文。整批修改會一起測試、審核及部署。請勿填入機密或真實單據。</p>
+{% if available %}
+<form method="post" id="proposal" data-limit="{{ max_files }}">{% csrf_token %}
+<label>任務摘要<input required name="summary" maxlength="200" placeholder="描述要修正的行為與驗收條件"></label>
+<div id="file-edits">
+<fieldset><legend>檔案 1</legend>
+<label>目標檔案<select name="path" required><option value="">選取授權檔案</option>
+{% for key,entry in available.items %}<optgroup label="{{ entry.0 }} · {{ key }}">{% for path in entry.1 %}<option>{{ path }}</option>{% endfor %}</optgroup>{% endfor %}
+</select></label>
 <div class="ctl-grid"><label>原文片段<textarea name="before" maxlength="8000" rows="5"></textarea></label>
 <label>替換內容<textarea name="after" maxlength="8000" rows="5"></textarea></label></div>
-<button name="action" value="propose">送出並測試</button>　兩欄留空只測試現行版本</form></details>
-{% empty %}尚未開放模組，請聯絡管理員。{% endfor %}</article>
+<button type="button" class="secondary" hidden data-remove>移除此檔</button></fieldset>
+</div>
+{% if max_files > 1 %}<button type="button" class="secondary" id="add-file">＋ 新增檔案</button>{% endif %}
+{% if auto_repair %}<p>自動修正已開啟。失敗時將傳送摘要、提案片段及錯誤類別至公司模型。</p>
+<label><input type="checkbox" name="skip_repair" value="1"> 本案不傳送至模型</label>{% endif %}
+<input type="hidden" name="policy_version" value="{{ policy_version }}">
+<button name="action" value="propose">送出並測試</button>　僅選一檔並留空兩欄可只測現行版本</form>
+<script src="/static/agent-edits.js" defer></script>
+{% else %}尚未開放模組，請聯絡管理員。{% endif %}</article>
 <div class="ctl-header"><h3>提案紀錄</h3><a href="?tab=agents">重新整理</a></div>
 {% for row in tickets %}<article>
 <div class="ctl-header"><strong>#{{ row.pk }}　{{ row.summary }}</strong><span class="ctl-tag">{{ row.label }}</span></div>
-<p>{{ row.author }} · {{ row.created_at|date:"Y/m/d H:i:s" }} · {{ row.path }} · {{ row.suite }} · {{ row.result }}</p>
+<p>{{ row.author }} · {{ row.created_at|date:"Y/m/d H:i:s" }} · {{ row.result }}</p>
+<p><code>{{ row.path }}</code>{% for edit in row.change.extra %}　<code>{{ edit.path }}</code>{% endfor %}</p>
+{% for attempt in row.change.history %}
+<details><summary>第 {{ forloop.counter }} 次測試失敗 · {{ attempt.sha|slice:":12" }} · {{ attempt.diagnostic }}</summary>
+<p>使用設定 v{{ attempt.version }} · {{ attempt.model }} 請求修正</p>
+<pre>{{ attempt.patch }}</pre></details>
+{% endfor %}
 {% if row.tested %}<p>底版 {{ row.baseline|slice:":12" }} → 已驗證 {{ row.tested|slice:":12" }} · SQLite 與 JavaScript</p>{% endif %}
 {% if row.patch %}<details><summary>檢視差異 · {{ row.baseline|slice:":12" }}</summary><pre>{{ row.patch }}</pre></details>{% endif %}
 {% if row.reviewer %}<p>審查人　{{ row.reviewer }} · {{ row.note }}</p>{% endif %}

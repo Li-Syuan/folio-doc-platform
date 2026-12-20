@@ -25,7 +25,7 @@ services:
   worker:
     <<: *test
     volumes: ["test_data:/app/data","agent_jobs:/jobs"]
-    command: ["python","manage.py","run_agent_worker"]
+    command: ["python","-m","scripts.repair_fixture"]
     depends_on:
       web: {condition: service_healthy}
   sandbox:

@@ -12,12 +12,14 @@ from django.utils import timezone
 from documents.models import Audit, MaintenancePolicy
 from scripts.release_tree import MODULES
 
+from . import repair
 from .models import ControlRevision, Departure
 
 SCOPES = {
     "org": "組織架構",
     "roles": "角色權限",
     "agents": "Agent 範圍",
+    "repair": "Agent 模型與修正",
     "policy": "備份與清理",
 }
 CAPS = {
@@ -48,6 +50,8 @@ def latest(scope):
 
 
 def initial(scope):
+    if scope == "repair":
+        return repair.DEFAULTS.copy()
     if scope == "org":
         return {"units": {}, "posts": {}}
     if scope == "policy":
@@ -124,6 +128,8 @@ def validate(scope, data):
             if not modules or not set(modules) <= MODULES.keys():
                 raise ValidationError("請指定允許的模組")
             accounts.add(int(uid))
+    elif scope == "repair":
+        repair.validate(data)
     elif scope == "policy":
         if not (
             1 <= data["backup_hours"] <= 168

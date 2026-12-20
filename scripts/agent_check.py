@@ -16,8 +16,9 @@ SUITES = {
         "workflows.test_operations",
         "workflows.test_governance",
         "workflows.test_agent_release",
+        "workflows.test_agent_repair",
     ),
-    "release": ("workflows.test_agent_release",),
+    "release": ("workflows.test_agent_release", "workflows.test_agent_repair"),
     "control": ("workflows.test_governance",),
     "routing": ("workflows.test_routing",),
     "forms": ("workflows",),
@@ -31,7 +32,15 @@ def configure(root):
     # Clear inherited deployment settings before Django (or a test child) imports them.
     for key in list(os.environ):
         if key.startswith(
-            ("ORACLE_", "POSTGRES_", "DJANGO_", "ONLYOFFICE_", "FOLIO_")
+            (
+                "ORACLE_",
+                "POSTGRES_",
+                "DJANGO_",
+                "ONLYOFFICE_",
+                "FOLIO_",
+                "UNITHELPER_",
+                "UNIT_HELPER_",
+            )
         ) or key in {
             "DB_VENDOR",
             "TRUST_PROXY",

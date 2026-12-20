@@ -6,7 +6,7 @@
 
 ## 維護提案
 
-見[系統管理操作手冊](CONTROL.md)第六節。一般提案帳號必須同時取得維護提案角色與模組授權。透過 `/admin/control/?tab=agents` 的表單提交，沿用 session 和 CSRF。提交 POST 欄位 `action=propose`、`suite`、`path`、`summary`、`before`、`after` 和 CSRF。POST 成功後重新讀取自己的提案紀錄。隔離容器自動套用差異並測試修改後的程式，通過後交給另一位超級管理員審核和部署。勿自動點選核准、部署或回復。平台不會推送 Git。詳見[隔離測試與部署](AGENT-RELEASE.md)。
+見[系統管理操作手冊](CONTROL.md)第六節。一般提案帳號必須同時取得維護提案角色與模組授權。透過 `/admin/control/?tab=agents` 的表單提交，沿用 session 和 CSRF。提交 POST 欄位 `action=propose`、`summary` 及 CSRF。依畫面順序重複傳送 `path`、`before` 和 `after`，三組數量要一致，各檔模組由後端判斷。送出頁面的 `policy_version` 才會採用當次模型設定。省略此欄或加 `skip_repair=1` 只測試，不呼叫模型。舊版單檔 `suite` 仍可用。詳見[自動修正限制](AGENT-MODEL.md)。POST 成功後重新讀取自己的提案紀錄。隔離容器自動套用差異並測試修改後的程式，通過後交給另一位超級管理員審核和部署。勿自動點選核准、部署或回復。平台不會推送 Git。詳見[隔離測試與部署](AGENT-RELEASE.md)。
 
 ## 現有 HTTP 契約
 

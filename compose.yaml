@@ -25,9 +25,10 @@ services:
       ONLYOFFICE_INTERNAL_URL: http://onlyoffice
       ONLYOFFICE_PUBLIC_URL: http://localhost:8082
       APP_INTERNAL_URL: http://web:8000
+      FOLIO_AGENT_KEY_DIR: /run/agent-keys
       OLLAMA_URL: http://ollama:11434
       BACKUP_ROOT: /app/backups
-    volumes: ["oracle_documents:/app/data", "backups:/app/backups", "attachment_originals:/app/data/files/form_attachments/originals", "attachment_previews:/app/data/files/form_attachments/previews", "attachment_queue:/app/data/files/form_attachments/queue"]
+    volumes: ["agent_keys:/run/agent-keys", "oracle_documents:/app/data", "backups:/app/backups", "attachment_originals:/app/data/files/form_attachments/originals", "attachment_previews:/app/data/files/form_attachments/previews", "attachment_queue:/app/data/files/form_attachments/queue"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/', timeout=5)"]
       interval: 10s
@@ -52,6 +53,9 @@ services:
         condition: service_healthy
     restart: unless-stopped
   agent-worker:
+    env_file:
+      - path: ./data/agent.env
+        required: false
     image: folio-web:latest
     pull_policy: never
     command: ["python", "manage.py", "run_agent_worker"]
@@ -60,7 +64,8 @@ services:
       ORACLE_DSN: oracle:1521/FREEPDB1
       ORACLE_APP_PASSWORD: ${ORACLE_APP_PASSWORD}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
-    volumes: ["agent_jobs:/jobs", "oracle_documents:/app/data"]
+      FOLIO_AGENT_KEY_DIR: /run/agent-keys
+    volumes: ["agent_keys:/run/agent-keys:ro", "agent_jobs:/jobs", "oracle_documents:/app/data", "./data/agent-ca:/run/agent-ca:ro"]
     depends_on:
       web:
         condition: service_healthy
@@ -123,6 +128,7 @@ services:
     volumes: ["ollama:/root/.ollama"]
     restart: unless-stopped
 volumes:
+  agent_keys:
   agent_jobs:
   oracle_documents:
   attachment_originals:
