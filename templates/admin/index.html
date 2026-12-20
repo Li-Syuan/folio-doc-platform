@@ -5,6 +5,7 @@
   <table>
     <caption>表單與簽核管理</caption>
     <tbody>
+      {% if user.is_superuser %}<tr><th scope="row"><a href="{% url 'operations' %}">營運中心</a></th><td>待簽、欄位鎖與稽核</td></tr>{% endif %}
       <tr><th scope="row"><a href="{% url 'forms' %}">版型、計算公式與跨表單帶入</a></th>
         <td><a href="{% url 'form-template' %}" class="addlink">新增表單</a></td></tr>
       <tr><th scope="row"><a href="{% url 'forms' %}">動態簽核、平行會簽與催簽</a></th>

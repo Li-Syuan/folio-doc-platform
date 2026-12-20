@@ -160,7 +160,7 @@ def inbox(user):
 
 
 @transaction.atomic
-def remind_one(pk, now):
+def remind_one(pk, now, *, step_id=None, actor=None):
     from .services import record_event
 
     doc = Document.objects.select_for_update().get(pk=pk)
@@ -175,6 +175,8 @@ def remind_one(pk, now):
     count = 0
     steps = list(record.approvals.select_related("reviewer"))
     for step in current(steps):
+        if step_id is not None and step.pk != step_id:
+            continue
         if (
             not step.remind_at
             or step.remind_at > now
@@ -187,7 +189,7 @@ def remind_one(pk, now):
         step.save(update_fields=["reminders", "remind_at"])
         record_event(
             record,
-            None,
+            actor,
             "approval_reminder",
             {
                 "stage": step.stage,

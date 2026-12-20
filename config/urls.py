@@ -7,6 +7,7 @@ from django.views.static import serve
 
 from documents import lifecycle as life
 from documents import views as v
+from workflows import operations
 from workflows import views as forms
 
 urlpatterns = [
@@ -34,6 +35,8 @@ urlpatterns = [
     ),
     path("attachments/<uuid:pk>/original/", forms.original_denied),
     path("health/", lambda request: HttpResponse("ok")),
+    path("admin/operations/", operations.dashboard, name="operations"),
+    path("admin/operations/<uuid:pk>/", operations.intervene, name="ops-action"),
     path("admin/", admin.site.urls),
     path("login/", auth.LoginView.as_view(template_name="login.html"), name="login"),
     path("logout/", auth.LogoutView.as_view(), name="logout"),

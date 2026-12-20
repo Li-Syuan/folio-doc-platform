@@ -2,6 +2,10 @@
 
 Notes/DXL forms and document management with Django, Oracle Free, ONLYOFFICE and Ollama.
 
+**交給公司開發 agent 時，先給它 [README-AGENT.md](README-AGENT.md)**。裡面有小任務範本、程式位置、分區測試及失敗處理。維護程式不需要平台管理員密碼。
+
+超級管理員可以從側欄或 Django 後台進入[營運中心](docs/OPERATIONS.md)，查看待簽、逾期與權限異常，處理單格鎖定、核對表單稽核鏈及檢查備份狀態。
+
 繁體中文的企業表單與文件 MVP，支援視覺化表單設計、Notes DXL 匯入、逐格協作、條件式簽核、平行會簽、具名浮水印附件、Oracle、版本與備份，以及本機 AI 問答。
 
 啟動後到 [表單與簽核](http://localhost:8000/forms/)，以管理員開啟「製程異常通報 → 設計表單」。試填「是否停線」並選「是」，就能看到必填的停線分鐘數。也可以用「新增表單」自行配置欄位。發布新版後，既有單據仍沿用原版型。

@@ -1,0 +1,80 @@
+# Folio 開發交接｜一次只接一個任務
+
+給改程式的公司 agent。上下文很短時，只讀本節和表格中對應的一列。要讓機器人登入平台操作單據，另看 [HTTP 介面與權限](docs/AGENT-HANDOFF.md)。
+
+## 每次開始
+
+從有 `manage.py` 的目錄執行。第一次沒有 Python 環境，先跳到下方「建立環境」。
+
+```powershell
+git status --short
+.\.venv\Scripts\python.exe -X utf8 scripts/agent_check.py quick
+```
+
+1. 記住開始前已修改的檔案，保留別人的變更。先確認末行是 `PASS agent_check quick`，這一步只檢查 Django 設定與 migration 差異。
+2. 用一句話寫出「誰，做什麼，預期看到什麼」。選下表一列，先跑一次對應測試。把指令最後的 `quick` 換成該列的測試名稱。
+3. 找一個相似測試，新增一個能重現問題的例子。只改相關函式或畫面。權限變更也要測「無權的人直接送請求」。
+4. 再跑同一組。確認通過後跑 `all`、`git diff --check` 和 `git status --short`。回報所改檔案、指令結果、略過的測試及剩餘風險。
+
+## 選一列開始
+
+| 需求 | 先開這裡 | 測試檔 | 測試名稱 |
+|---|---|---|---|
+| 營運中心、查單、單格解鎖 | `workflows/operations.py` 的 `dashboard`、`intervene`，頁面 `templates/operations.html` | `workflows/test_operations.py` | `admin` |
+| 會簽、代理、催簽 | `workflows/routing.py` 的 `current`、`decision`、`remind_one` | `workflows/test_routing.py` | `routing` |
+| 公式、條件、跨單帶入 | `workflows/rules.py` 的 `calculate`、`matches`、`import_values` | `workflows/test_routing.py` | `routing` |
+| 表單設計與發布 | `workflows/views.py` 的 `template_new`，前端 `static/studio.js`、`static/flow.js` | `workflows/test_studio.py` | `forms` |
+| 逐格編輯、送審、版本 | `workflows/services.py` 的 `cell_action`、`transition`，前端 `static/forms.js` | `workflows/tests.py` | `forms` |
+| DXL、附件浮水印 | `workflows/dxl.py`、`workflows/previews.py`，入口 `workflows/views.py` | `workflows/tests.py` | `forms` |
+| 文件授權、Office、AI | `documents/services.py` 的 `visible`、`allowed`，入口 `documents/views.py` | `documents/tests.py`、`documents/test_collaboration.py` | `documents` |
+| 備份、還原、草稿清理 | `documents/maintenance.py` 的 `run_tick`，入口 `documents/lifecycle.py` | `documents/test_lifecycle.py` | `backup` |
+
+找不到入口時，在 `config/urls.py` 搜尋網址片段，沿著 view 找服務函式。樣式在 `static/`，共用選單在 `templates/base.html`。營運規則見[後台操作手冊](docs/OPERATIONS.md)。
+
+## 可直接貼給公司 agent 的任務
+
+```text
+先讀 README-AGENT.md 的「每次開始」與「營運中心」那一列。
+只做一件事。在單據查詢新增按開單帳號精確篩選，保留原關鍵字搜尋。
+例子：輸入 ann 時只列出 ann 的單據，不列出 anna 的單據。
+驗收：清除後還原、翻頁保留條件、一般成員仍收到 403、過期單不出現。
+先新增回歸測試，再改程式。只做本地修改，依序執行 quick、admin、all。
+回覆改動、測試結果、未驗證項目。如果無法執行，貼出第一個去識別化錯誤。
+```
+
+## 建立環境
+
+使用 Python 3.13 與 Node.js 22。已有專案虛擬環境可直接用。安裝依賴需要套件來源，日常檢查不需要啟動 Docker、建立 `.env` 或登入平台。
+
+**Windows PowerShell**
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -X utf8 scripts/agent_check.py admin
+.\.venv\Scripts\python.exe -X utf8 scripts/agent_check.py all
+```
+
+**Linux**
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt -c requirements-linux.lock
+.venv/bin/python scripts/agent_check.py quick
+.venv/bin/python scripts/agent_check.py all
+```
+
+## 怎麼判讀結果
+
+- 開頭應為 `DB sqlite :memory: | temporary storage`。工具使用隨機測試密鑰、記憶體資料庫和暫存檔案。它會執行目前工作目錄中的專案程式，只在可信任的程式副本使用。
+- `PASS agent_check admin` 代表營運中心測試通過。`PASS agent_check all` 包含兩個 Django app 和 JavaScript 測試。請保留 `skipped` 數量。SQLite 會略過部分併發測試。
+- 遇到 `Missing django` 或 `ModuleNotFoundError`，確認使用專案的 Python 和依賴。`Missing Node.js` 時安裝 Node.js 再重跑 `all`。
+- `Migrations for ...` 代表模型和 migration 不一致。先核對 `models.py`、`migrations/` 與備份格式。若任務沒要求改資料結構，先釐清原因。切勿直接在服務資料庫跑 `migrate` 排錯。
+- 失敗先讀第一個 `FAIL` 或 `ERROR` 的測試名稱和最後一行錯誤，再看該測試。保留失敗用例，避免為了通過而放寬權限或跳過驗證。
+- Oracle Free 是主要驗收環境。需要遠端驗證時，在 [Actions](https://github.com/Li-Syuan/folio-doc-platform/actions) 對照本次提交 SHA 和 [.github/workflows/tests.yml](.github/workflows/tests.yml)，逐一核對 Oracle、SQLite、PostgreSQL 和附件預覽。沒查到結果就寫「CI 未確認」。
+
+## 交接邊界
+
+- 只用合成測試資料。不要讀出、貼上或提交 `.env`、`data/`、憑證、客戶文件或登入資訊。測試程式並非隔離任意程式碼的安全沙箱。
+- 變更表單前先鎖父文件，沿用 `services.get_locked` 和 `record_event`。簽核權限在伺服器重新驗證，保留開單者不可自簽、單人單格、唯讀附件和既有單據的版型快照。
+- 若要動到正式資料、憑證、保留期限、還原或公開發布，先確認本次任務的授權。不要拿正式資料庫試跑測試。20 年留存與部署限制請查[需求基準](docs/REQUIREMENTS.md)及[部署手冊](docs/ORACLE-LAN.md)。

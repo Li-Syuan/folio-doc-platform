@@ -1,5 +1,7 @@
 # 公司 agent 交接契約
 
+要接手修改程式，先看 [開發 agent 快速交接](../README-AGENT.md)。以下說明執行中的平台能提供哪些操作，以及串接服務時的限制。
+
 先讀 [需求基準](REQUIREMENTS.md)、[表單與附件](FORMS.md)、[Oracle 與內網](ORACLE-LAN.md)。目前 AI 僅協助檢索回答；公司 agent 的 OAuth／服務身分整合仍是下一階段，不應把 admin 密碼交給 agent。
 
 ## 現有 HTTP 契約

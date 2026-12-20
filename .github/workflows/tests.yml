@@ -33,6 +33,13 @@ jobs:
       - run: mkdir -p data
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
+      - name: Check agent entry point with conflicting deployment settings
+        if: matrix.database == 'sqlite'
+        env:
+          DB_VENDOR: oracle
+          POSTGRES_HOST: invalid.example
+          DJANGO_SETTINGS_MODULE: unused.settings
+        run: python scripts/agent_check.py admin
       - run: python manage.py test
       - run: node --test scripts/*.test.cjs
       - run: node --check static/forms.js
