@@ -198,8 +198,9 @@ def validate_backup(name):
         manifest = json.loads(archive.read("manifest.json"))
         current_schema = schema()
         compatible = [current_schema]
-        # Both revisions only add defaulted fields or new, initially empty tables.
+        # These revisions add defaulted fields or new, initially empty tables.
         for migration in (
+            "workflows:0006_agent_release",
             "workflows:0005_governance",
             "workflows:0004_approval_routing",
         ):
@@ -259,6 +260,8 @@ def validate_backup(name):
 
 def restore_backup(name):
     records = validate_backup(name)
+    if apps.get_model("workflows.ReleaseState").objects.exclude(phase="stable").exists():
+        raise ValueError("請等待部署或程式回復完成")
     if Document.objects.filter(office_busy=True).exists():
         raise ValueError("請先關閉所有 Office 編輯器並等待回存，再執行還原。")
     if (
@@ -298,9 +301,9 @@ def restore_backup(name):
                         lock_until=None,
                     )
                 elif record["model"] == "workflows.agentrequest":
-                    if record["fields"]["state"] in ("queued", "running", "ready"):
+                    if record["fields"]["state"] in ("queued", "running", "ready", "approved", "deploying"):
                         record["fields"].update(
-                            state="cancelled", result="已還原備份，請重新提案"
+                            state="cancelled", result="已還原備份，請重新提案", tested="", run_id=""
                         )
                 elif record["model"] == "documents.document":
                     record["fields"].update(

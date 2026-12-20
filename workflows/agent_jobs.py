@@ -1,11 +1,11 @@
-"""Only installed, trusted suites run here. Proposed text remains inert until human review."""
+"""Build signed-off, single-file candidates. Never run a proposed edit in this process."""
 
-import difflib
-import hashlib
+import json
 import os
-import subprocess
-import sys
+import socket
+import uuid
 from datetime import timedelta
+from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -14,18 +14,24 @@ from django.utils import timezone
 
 from documents.maintenance_lock import lock
 from documents.models import Audit
+from scripts.release_tree import apply_change, candidate, frame, read, tree
 
 from . import governance
-from .models import AgentRequest
+from .models import AgentRequest, ReleaseState
 
 STATES = {
-    "queued": "等待測試",
-    "running": "測試中",
-    "ready": "待審查",
+    "queued": "等待隔離測試",
+    "running": "隔離測試中",
+    "ready": "待管理員審核",
+    "checked": "現行版本通過",
     "failed": "測試失敗",
-    "approved": "已核准",
+    "approved": "已核准，待部署",
     "rejected": "已退回",
     "cancelled": "已取消",
+    "deploying": "部署中",
+    "deployed": "已部署",
+    "rolled_back": "已回復",
+    "deploy_failed": "部署失敗",
 }
 
 
@@ -41,133 +47,191 @@ def modules(user):
     }
 
 
-def source(user, suite, path):
-    if path not in modules(user).get(suite, ("", []))[1]:
-        raise PermissionDenied
-    file = settings.BASE_DIR / path
-    if file.is_symlink() or not file.resolve().is_relative_to(
-        settings.BASE_DIR.resolve()
-    ):
-        raise PermissionDenied
-    return file.read_text(encoding="utf-8")
+def image_root():
+    return Path(os.environ.get("FOLIO_IMAGE_ROOT", settings.BASE_DIR))
 
 
-def digest(text):
-    return hashlib.sha256(text.encode()).hexdigest()
+def job_for(row, state):
+    if row.path not in modules(row.author).get(row.suite, ("", []))[1]:
+        raise PermissionDenied
+    if state.phase != "stable" or state.active.get("sha", row.baseline) != row.baseline:
+        raise ValueError("Base changed")
+    return {
+        "path": row.path,
+        "suite": row.suite,
+        "files": state.active.get("files", {}),
+        "base": row.baseline,
+        "change": row.change,
+        "patch": row.patch,
+    }
+
+
+def build(row, state):
+    try:
+        job = job_for(row, state)
+        frame(job)
+        resolved = candidate(image_root(), job)
+        return job, resolved
+    except (KeyError, TypeError, ValueError, OSError, PermissionDenied) as exc:
+        raise ValidationError("測試底版、差異或授權已變更，請重新提案") from exc
+
+
+def verified(row, state):
+    _, resolved = build(row, state)
+    if not row.patch or not row.tested or resolved["sha"] != row.tested:
+        raise ValidationError("欠缺此修補版本的通過紀錄，請重新提案")
+    return resolved
+
+
+def valid(row):
+    try:
+        verified(row, ReleaseState.objects.filter(pk=1).first() or ReleaseState())
+        return True
+    except ValidationError:
+        return False
 
 
 @transaction.atomic
 def propose(user, post):
     governance.lock_settings()
-    path = post["path"]
-    suite = post["suite"]
-    text = source(user, suite, path)
-    before = post.get("before", "").replace("\r\n", "\n")
-    after = post.get("after", "").replace("\r\n", "\n")
+    path, suite = post["path"], post["suite"]
+    if path not in modules(user).get(suite, ("", []))[1]:
+        raise PermissionDenied
+    state = ReleaseState.objects.filter(pk=1).first() or ReleaseState()
     summary = post["summary"].strip()
-    if (
-        not summary
-        or len(summary) > 200
-        or max(len(before), len(after)) > 8000
-        or "\0" in before + after
-    ):
-        raise ValidationError("請填寫 200 字內摘要，每段最多 8000 字")
-    patch = ""
-    if before or after:
-        if not before.strip() or before == after or text.count(before) != 1:
-            raise ValidationError("原文須唯一符合目前版本，且與修改內容不同")
-        updated = text.replace(before, after, 1)
-        if not updated.endswith("\n"):
-            updated += "\n"
-        patch = "".join(
-            difflib.unified_diff(
-                text.splitlines(True),
-                updated.splitlines(True),
-                "a/" + path,
-                "b/" + path,
-            )
-        )
-        if not patch:
-            raise ValidationError("沒有差異")
+    if not 1 <= len(summary) <= 200:
+        raise ValidationError("請填寫 200 字內摘要")
+    change = {
+        key: post.get(key, "").replace("\r\n", "\n") for key in ("before", "after")
+    }
+    root = image_root()
+    files = state.active.get("files", {})
+    try:
+        _, patch = apply_change(files.get(path, read(root, path)), path, change)
+    except (ValueError, OSError) as exc:
+        raise ValidationError(
+            "原文須唯一符合目前版本、與替換內容不同，且每段不超過 8000 字"
+        ) from exc
     if AgentRequest.objects.filter(
         author=user, state__in=["queued", "running"]
     ).exists():
         raise ValidationError("請等待上一個測試完成")
-    row = AgentRequest.objects.create(
+    row = AgentRequest(
         author=user,
         path=path,
         suite=suite,
         summary=summary,
         patch=patch,
-        baseline=digest(text),
+        change=change,
+        baseline=tree(root, files),
     )
+    build(row, state)
+    row.save()
     Audit.objects.create(user=user, action=f"提交維護提案 #{row.pk} · {suite}")
     return row
 
 
-def valid(row):
+def check_suite(job):
+    # Single-use socket on a dedicated volume, mounted read-only in the sandbox.
+    # The listener closes before the untrusted subprocess starts.
+    path = Path("/jobs/check.sock")
+    with socket.socket(socket.AF_UNIX) as server:
+        path.unlink(missing_ok=True)
+        server.bind(str(path))
+        try:
+            server.settimeout(35)
+            server.listen(1)
+            conn, _ = server.accept()
+        finally:
+            path.unlink(missing_ok=True)
+    with conn:
+        conn.settimeout(335)
+        conn.sendall(frame(job))
+        with conn.makefile("rb") as output:
+            response = json.loads(output.readline(512))
+    if not isinstance(response, dict):
+        raise TypeError("Unexpected response")
+    return response
+
+
+@transaction.atomic
+def claim():
+    AgentRequest.objects.filter(
+        state="running", updated_at__lt=timezone.now() - timedelta(minutes=7)
+    ).update(state="failed", result="工作逾時")
+    state = ReleaseState.objects.filter(pk=1).first() or ReleaseState()
+    if state.phase != "stable":
+        return
+    queued = AgentRequest.objects.filter(state="queued")
+    pk = queued.order_by("pk").values_list("pk", flat=True).first()
+    if pk is None:
+        return
     try:
-        return digest(source(row.author, row.suite, row.path)) == row.baseline
-    except (PermissionDenied, OSError):
-        return False
-
-
-def check_suite(suite):
-    if suite not in governance.MODULES:
-        return False
-    # No shell, no submitted values, deployment environment or patch in the child.
-    env = {
-        key: os.environ[key]
-        for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LANG", "HOME")
-        if key in os.environ
-    }
-    result = subprocess.run(
-        [sys.executable, "-X", "utf8", "scripts/agent_check.py", suite],
-        cwd=settings.BASE_DIR,
-        env=env,
-        check=False,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        timeout=300,
-    )
-    return result.returncode == 0 and result.stdout.strip().endswith(
-        f"PASS agent_check {suite}".encode()
-    )
+        row = queued.select_for_update().get(pk=pk)
+    except AgentRequest.DoesNotExist:
+        return
+    try:
+        job, resolved = build(row, state)
+    except ValidationError:
+        row.state = "cancelled"
+        row.result = "底版、修補內容或授權已變更"
+        row.save()
+        return
+    row.state = "running"
+    row.run_id = uuid.uuid4().hex
+    row.save()
+    return row, job, resolved["sha"]
 
 
 def run_next():
-    # Shared workspace lock protects against restore while the child is running.
-    with lock("agent-worker", blocking=False), lock(exclusive=False):
-        AgentRequest.objects.filter(
-            state="running", updated_at__lt=timezone.now() - timedelta(minutes=6)
-        ).update(state="failed", result="工作逾時")
-        with transaction.atomic():
-            # Oracle does not support FETCH FIRST combined with FOR UPDATE.
-            queued = AgentRequest.objects.filter(state="queued")
-            pk = queued.order_by("pk").values_list("pk", flat=True).first()
-            if pk is None:
-                return False
-            try:
-                item = queued.select_for_update().get(pk=pk)
-            except AgentRequest.DoesNotExist:
-                return False
-            if not valid(item):
-                item.state = "cancelled"
-                item.result = "來源或授權已變更"
-                item.save()
-                return True
-            item.state = "running"
-            item.save()
+    with lock("agent-worker", blocking=False):
+        with lock(exclusive=False):
+            work = claim()
+        if not work:
+            return False
+        row, job, sha = work
         try:
-            passed = check_suite(item.suite)
-        except (OSError, subprocess.TimeoutExpired):
+            response = check_suite(job)
+            passed = response.get("status") == "passed" and response.get("sha") == sha
+            message = {
+                "timeout": "隔離測試逾時",
+                "invalid": "測試映像或修補內容不符",
+            }.get(response.get("status"), "隔離測試失敗，請於開發副本重現")
+        except (OSError, ValueError, TypeError):
             passed = False
-        AgentRequest.objects.filter(pk=item.pk, state="running").update(
-            state="ready" if passed else "failed",
-            updated_at=timezone.now(),
-            result="現行版本測試通過" if passed else "現行版本測試失敗或逾時",
-        )
+            message = "隔離服務未就緒、逾時或回應異常，未放行"
+        with lock(exclusive=False), transaction.atomic():
+            active = AgentRequest.objects.select_for_update().filter(
+                pk=row.pk, state="running", run_id=row.run_id
+            )
+            try:
+                item = active.get()
+            except AgentRequest.DoesNotExist:
+                return True
+            try:
+                fresh, actual = build(
+                    item, ReleaseState.objects.filter(pk=1).first() or ReleaseState()
+                )
+                if fresh != job or actual["sha"] != sha:
+                    raise ValidationError("來源變更")
+                if passed:
+                    item.state = "ready" if item.patch else "checked"
+                    item.result = (
+                        "修改後版本通過隔離測試"
+                        if item.patch
+                        else "現行版本通過隔離測試"
+                    )
+                    item.tested = sha
+                else:
+                    item.state = "failed"
+                    item.result = message
+            except ValidationError:
+                item.state = "cancelled"
+                item.result = "底版、修補內容或授權已變更"
+            item.save()
+            Audit.objects.create(
+                action=f"維護測試 #{item.pk} · {item.state} · {sha[:12]}"
+            )
     return True
 
 
@@ -185,7 +249,7 @@ def decide(user, pk, action, note):
         row.state = "approved"
     elif (
         action == "reject"
-        and row.state in ("ready", "failed", "queued", "running")
+        and row.state in ("ready", "failed", "queued", "running", "approved")
         and note.strip()
     ):
         row.state = "rejected"

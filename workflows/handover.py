@@ -214,7 +214,7 @@ def transfer(actor, former_id, successor_id, confirmation=None):
     delegates.update(revoked=True)
     grants.delete()
     AgentRequest.objects.filter(
-        author=old, state__in=["queued", "running", "ready"]
+        author=old, state__in=["queued", "running", "ready", "approved"]
     ).update(state="cancelled", result="帳號已離職")
     old.groups.clear()
     old.user_permissions.clear()

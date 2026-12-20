@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from documents.models import Audit, MaintenancePolicy
+from scripts.release_tree import MODULES
 
 from .models import ControlRevision, Departure
 
@@ -27,40 +28,6 @@ CAPS = {
     "release": "單格解鎖",
     "design": "全站設計與發布",
     "agent": "維護提案",
-}
-# The keys are the only check suites the scheduler can start.
-MODULES = {
-    "admin": (
-        "營運中心",
-        [
-            "workflows/operations.py",
-            "templates/operations.html",
-            "static/operations.css",
-        ],
-    ),
-    "routing": (
-        "簽核引擎",
-        [
-            "workflows/routing.py",
-            "workflows/rules.py",
-            "static/flow.js",
-            "static/route-map.js",
-        ],
-    ),
-    "forms": (
-        "表單",
-        [
-            "workflows/services.py",
-            "workflows/views.py",
-            "static/forms.js",
-            "static/studio.js",
-        ],
-    ),
-    "documents": (
-        "文件",
-        ["documents/services.py", "documents/views.py", "static/collaboration.js"],
-    ),
-    "backup": ("備份", ["documents/maintenance.py", "documents/lifecycle.py"]),
 }
 POLICY = (
     "backup_hours",

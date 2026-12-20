@@ -38,11 +38,29 @@ class AgentRequest(models.Model):
     suite = models.CharField(max_length=25)
     baseline = models.CharField(max_length=64)
     patch = models.TextField(blank=True)
+    change = models.JSONField(default=dict)
+    tested = models.CharField(max_length=64, blank=True)
+    run_id = models.CharField(max_length=32, blank=True)
     state = models.CharField(max_length=20, default="queued", db_index=True)
     result = models.CharField(max_length=200, blank=True)
     reviewer = models.CharField(max_length=150, blank=True)
     note = models.CharField(max_length=200, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class ReleaseState(models.Model):
+    # Local execution state. Never activate executable code from a restored backup.
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    active = models.JSONField(default=dict)
+    previous = models.JSONField(default=dict)
+    fallback = models.JSONField(default=dict)
+    phase = models.CharField(max_length=20, default="stable")
+    token = models.CharField(max_length=32, default="base")
+    deadline = models.DateTimeField(null=True)
+    web_ack = models.CharField(max_length=32, blank=True)
+    scheduler_ack = models.CharField(max_length=32, blank=True)
+    message = models.CharField(max_length=200, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
 

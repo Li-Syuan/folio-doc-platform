@@ -1,0 +1,17 @@
+FROM node:22-bookworm-slim AS node
+FROM python:3.13-slim
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+WORKDIR /app
+COPY requirements.txt requirements-linux.lock ./
+RUN pip install --no-cache-dir -r requirements.txt -c requirements-linux.lock
+COPY manage.py ./
+COPY config config
+COPY workflows workflows
+COPY documents documents
+COPY static static
+COPY templates templates
+COPY scripts/agent_check.py scripts/release_tree.py scripts/isolated_check.py scripts/serve_release.py scripts/office-idle.js scripts/*.test.cjs scripts/
+RUN mkdir /jobs && chown 10001:10001 /jobs
+USER 10001:10001
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
+CMD ["python","-m","scripts.isolated_check"]

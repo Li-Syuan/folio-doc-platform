@@ -15,7 +15,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from documents.models import Audit
 
-from . import agent_jobs, handover
+from . import agent_jobs, handover, releases
 from . import governance as gov
 from .models import AgentRequest, ControlRevision, Departure, FormTemplate
 
@@ -129,6 +129,8 @@ def render_tab(request, tab, tabs, **ctx):
             for row in page:
                 row.label = agent_jobs.STATES[row.state]
             ctx.update(tickets=page, available=agent_jobs.modules(request.user))
+            if request.user.is_superuser:
+                ctx["release"] = releases.describe()
     elif tab == "transfer":
         ctx["departures"] = Departure.objects.select_related(
             "former", "successor"
@@ -176,6 +178,12 @@ def action(request, tab, tabs):
         if command == "preview":
             return render_tab(request, tab, tabs, preview=preview)
         return "交接完成，原帳號已停用。"
+    elif command == "deploy" and tab == "agents":
+        releases.deploy(user, int(post["ticket"]), post["token"])
+        return "部署已開始，服務將短暫重新載入，請稍後重新整理。"
+    elif command == "rollback" and tab == "agents":
+        releases.rollback(user, post["token"])
+        return "正在回復上一版，請稍後重新整理。"
     elif command in ("approve", "reject") and tab == "agents":
         agent_jobs.decide(user, int(post["ticket"]), command, post.get("note", ""))
     else:

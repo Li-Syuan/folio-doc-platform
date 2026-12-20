@@ -1,0 +1,37 @@
+# Standalone throwaway SQLite stack, with no host ports or files from the live service.
+x-test: &test
+  build: .
+  image: ${COMPOSE_PROJECT_NAME}-test-app
+  network_mode: none
+  environment:
+    DJANGO_SECRET_KEY: release-check-only-private-fixture
+    FOLIO_ADMIN_PASSWORD: synthetic-release-admin
+    FOLIO_READER_PASSWORD: synthetic-release-reader
+    RELEASE_SMOKE: "1"
+  volumes: ["test_data:/app/data"]
+services:
+  web:
+    <<: *test
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/',timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  scheduler:
+    <<: *test
+    command: ["python","-m","scripts.serve_release","scheduler"]
+    depends_on:
+      web: {condition: service_healthy}
+  worker:
+    <<: *test
+    volumes: ["test_data:/app/data","agent_jobs:/jobs"]
+    command: ["python","manage.py","run_agent_worker"]
+    depends_on:
+      web: {condition: service_healthy}
+  sandbox:
+    extends:
+      file: compose.yaml
+      service: agent-sandbox
+volumes:
+  test_data:
+  agent_jobs:

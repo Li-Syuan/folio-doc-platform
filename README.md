@@ -4,6 +4,8 @@ Notes/DXL forms and document management with Django, Oracle Free, ONLYOFFICE and
 
 管理員從側欄開啟[系統管理](http://localhost:8000/admin/control/)，可以設定組織與主管、角色權限、拖曳式簽核流程、離職交接、設定版本回復與 Agent 維護提案。[操作手冊與權限說明](docs/CONTROL.md)
 
+[Agent 維護中心](http://localhost:8000/admin/control/?tab=agents) 支援單檔修補。隔離容器自動套用修改並測試，另一位超級管理員檢查差異、核准後再按部署。網頁與排程器同步切換，可一鍵回復上一版程式。請先讀[部署、演練與緊急復原](docs/AGENT-RELEASE.md)。內網使用者請在原 HTTPS 網站開啟「系統管理 → Agent 維護」。
+
 **交給公司開發 agent 時，先給它 [README-AGENT.md](README-AGENT.md)**。裡面有小任務範本、程式位置、分區測試及失敗處理。維護程式不需要平台管理員密碼。
 
 超級管理員可以從側欄或 Django 後台進入[營運中心](docs/OPERATIONS.md)，查看待簽、逾期與權限異常，處理單格鎖定、核對表單稽核鏈及檢查備份狀態。

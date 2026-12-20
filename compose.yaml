@@ -40,7 +40,7 @@ services:
   scheduler:
     build: .
     image: folio-web:latest
-    command: ["python", "manage.py", "run_scheduler"]
+    command: ["python", "-m", "scripts.serve_release", "scheduler"]
     env_file: .env
     environment:
       DB_VENDOR: oracle
@@ -50,6 +50,34 @@ services:
     depends_on:
       web:
         condition: service_healthy
+    restart: unless-stopped
+  agent-worker:
+    image: folio-web:latest
+    pull_policy: never
+    command: ["python", "manage.py", "run_agent_worker"]
+    environment:
+      DB_VENDOR: oracle
+      ORACLE_DSN: oracle:1521/FREEPDB1
+      ORACLE_APP_PASSWORD: ${ORACLE_APP_PASSWORD}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+    volumes: ["agent_jobs:/jobs", "oracle_documents:/app/data"]
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+  agent-sandbox:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=384m,mode=1777,noexec,nosuid,nodev"]
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 96
+    volumes: ["agent_jobs:/jobs:ro"]
     restart: unless-stopped
   preview:
     build:
@@ -95,6 +123,7 @@ services:
     volumes: ["ollama:/root/.ollama"]
     restart: unless-stopped
 volumes:
+  agent_jobs:
   oracle_documents:
   attachment_originals:
   attachment_previews:

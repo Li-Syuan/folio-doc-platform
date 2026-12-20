@@ -1,5 +1,13 @@
 <h2>Agent 維護中心</h2>
 {% if user.is_superuser %}
+<article>
+<div class="ctl-header"><h3>程式部署</h3><span class="ctl-tag">{{ release.label }}</span></div>
+<p>目前版本　{{ release.active|slice:":12"|default:"基礎映像" }} {% if release.ticket %} · 提案 #{{ release.ticket }}{% endif %}　上一版　{{ release.previous|slice:":12"|default:"無" }}</p>
+<p role="status">{{ release.message }}{% if not release.online %}　部署監控尚未就緒，請檢查 agent-worker。{% endif %}</p>
+{% if release.can_revert %}<form method="post">{% csrf_token %}
+<input type="hidden" name="token" value="{{ release.token }}">
+<button class="danger" name="action" value="rollback">一鍵回復上一版程式</button>　保留單據及設定，服務會短暫重啟。</form>{% endif %}
+</article>
 <article><h3>允許的模組與測試 <small>v{{ base }}</small></h3>
 <p>先在角色權限勾選「維護提案」，再指定該帳號的檔案範圍。超級管理員可提交所有模組，但不可核准自己的提案。</p>
 <form method="post">{% include "control/edit.html" %}
@@ -9,7 +17,7 @@
 {% for person,choices in profiles %}<p>{{ person }}　{{ choices|join:"、" }}</p>{% endfor %}</article>
 {% endif %}
 <article><h3>送出單檔提案或執行測試</h3>
-<p>排程器只測試目前已部署的版本。提案文字不會執行，審查通過後由管理員匯出修補檔，在獨立開發環境套用與重測。禁止填入密碼或真實單據。</p>
+<p>隔離容器會先套用修改，再跑 Django 與 JavaScript 全套測試。測試通過後由另一位管理員審查及部署。禁止填入密碼或真實單據。</p>
 {% for key,entry in available.items %}
 <details><summary>{{ entry.0 }} · {{ key }}</summary>
 <form method="post">{% csrf_token %}<input type="hidden" name="suite" value="{{ key }}">
@@ -23,10 +31,18 @@
 {% for row in tickets %}<article>
 <div class="ctl-header"><strong>#{{ row.pk }}　{{ row.summary }}</strong><span class="ctl-tag">{{ row.label }}</span></div>
 <p>{{ row.author }} · {{ row.created_at|date:"Y/m/d H:i:s" }} · {{ row.path }} · {{ row.suite }} · {{ row.result }}</p>
+{% if row.tested %}<p>底版 {{ row.baseline|slice:":12" }} → 已驗證 {{ row.tested|slice:":12" }} · SQLite 與 JavaScript</p>{% endif %}
 {% if row.patch %}<details><summary>檢視差異 · {{ row.baseline|slice:":12" }}</summary><pre>{{ row.patch }}</pre></details>{% endif %}
 {% if row.reviewer %}<p>審查人　{{ row.reviewer }} · {{ row.note }}</p>{% endif %}
 {% if user.is_superuser %}
 {% if row.state == "approved" and row.patch %}<a href="{% url 'agent-patch' row.pk %}">匯出已審核修補檔</a>
+{% if row.tested and release.can_deploy and row.author_id != user.pk %}
+<form method="post">{% csrf_token %}<input type="hidden" name="ticket" value="{{ row.pk }}"><input type="hidden" name="token" value="{{ release.token }}">
+<button name="action" value="deploy">部署已測試版本 {{ row.tested|slice:":12" }}</button>　服務會短暫重新載入，健康檢查失敗將自動回復。</form>
+{% elif not row.tested %}<p>舊提案沒有修改後測試紀錄，請重新提案。</p>{% endif %}
+<form method="post">{% csrf_token %}<input type="hidden" name="ticket" value="{{ row.pk }}">
+<label>撤回核准理由<input name="note" maxlength="200" required></label>
+<button class="secondary" name="action" value="reject">退回</button></form>
 {% elif row.state == "ready" or row.state == "failed" or row.state == "queued" or row.state == "running" %}
 <form method="post">{% csrf_token %}<input type="hidden" name="ticket" value="{{ row.pk }}">
 <label>審查意見<input name="note" maxlength="200" placeholder="退回時必填"></label>

@@ -12,7 +12,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = {
     "quick": (),
-    "admin": ("workflows.test_operations", "workflows.test_governance"),
+    "admin": (
+        "workflows.test_operations",
+        "workflows.test_governance",
+        "workflows.test_agent_release",
+    ),
+    "release": ("workflows.test_agent_release",),
     "control": ("workflows.test_governance",),
     "routing": ("workflows.test_routing",),
     "forms": ("workflows",),

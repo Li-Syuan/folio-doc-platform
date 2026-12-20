@@ -1,3 +1,5 @@
+import os
+
 from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import views as auth
@@ -34,9 +36,15 @@ urlpatterns = [
         "attachments/<uuid:pk>/pages/<int:number>/", forms.page, name="attachment-page"
     ),
     path("attachments/<uuid:pk>/original/", forms.original_denied),
-    path("health/", lambda request: HttpResponse("ok")),
+    path(
+        "health/",
+        lambda request: HttpResponse(
+            "ok",
+            headers={"X-Folio-Release": os.environ.get("FOLIO_RELEASE_TOKEN", "base")},
+        ),
+    ),
     path("admin/control/", control.center, name="control"),
-    path("admin/control/patch/<int:pk>/",control.download,name="agent-patch"),
+    path("admin/control/patch/<int:pk>/", control.download, name="agent-patch"),
     path("admin/operations/", operations.dashboard, name="operations"),
     path("admin/operations/<uuid:pk>/", operations.intervene, name="ops-action"),
     path("admin/", admin.site.urls),

@@ -361,9 +361,16 @@ class ControlTests(Helpers, TestCase):
         self.assertEqual(
             self.post("agents", action="approve", ticket=row.pk).status_code, 403
         )
-        with patch.object(agent_jobs, "check_suite", return_value=True) as check:
+
+        def tested(job):
+            candidate = agent_jobs.candidate(agent_jobs.image_root(), job)
+            self.assertIn("# stage\n", candidate["files"][data["path"]])
+            return {"status": "passed", "sha": candidate["sha"]}
+
+        with patch.object(agent_jobs, "check_suite", side_effect=tested) as check:
             self.assertTrue(agent_jobs.run_next())
-            check.assert_called_once_with("routing")
+            check.assert_called_once()
+            self.assertEqual(check.call_args.args[0]["suite"], "routing")
         url = reverse("agent-patch", args=[row.pk])
         self.assertEqual(self.client.get(url).status_code, 403)
         self.client.force_login(self.admin)
@@ -388,7 +395,7 @@ class ControlTests(Helpers, TestCase):
             runner.assert_not_called()
         self.assertEqual(AgentRequest.objects.get().state, "cancelled")
         row = agent_jobs.propose(self.admin, data)
-        with patch.object(agent_jobs, "check_suite", return_value=False):
+        with patch.object(agent_jobs, "check_suite", return_value={"status": "failed"}):
             agent_jobs.run_next()
         row.refresh_from_db()
         self.assertEqual(row.state, "failed")
