@@ -29,6 +29,31 @@ FIX = json.dumps({"edits": [{"path": TARGET, "after": ">FIXED<"}]})
     os.environ, {"UNITHELPER_API_KEY": "test-fixture", "FOLIO_AGENT_BASE_URL": BASE}
 )
 class GatewayTests(SimpleTestCase):
+    @patch.dict(os.environ, {"TRUST_PROXY": "1"})
+    def test_https_key_form_trusts_only_caddy_peer(self):
+        from config import wsgi
+
+        def scheme(peer):
+            env = {
+                "wsgi.url_scheme": "http",
+                "HTTP_X_FORWARDED_PROTO": "https",
+                "HTTP_X_FOLIO_PROTO": "https",
+                "REMOTE_ADDR": peer,
+            }
+            with patch.object(wsgi, "django_app", return_value=[]):
+                wsgi.application(env, None)
+            self.assertNotIn("HTTP_X_FORWARDED_PROTO", env)
+            self.assertNotIn("HTTP_X_FOLIO_PROTO", env)
+            return env["wsgi.url_scheme"]
+
+        with patch.object(
+            wsgi.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("192.0.2.7", 0))]
+        ):
+            self.assertEqual(scheme("192.0.2.7"), "https")
+            self.assertEqual(scheme("127.0.0.1"), "http")
+        with patch.object(wsgi.socket, "getaddrinfo", side_effect=OSError):
+            self.assertEqual(scheme("192.0.2.7"), "http")
+
     def test_assistant_uses_fresh_thread_and_only_matching_run(self):
         gateway = repair.CompanyGateway(POLICY)
         replies = [

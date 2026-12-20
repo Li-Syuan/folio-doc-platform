@@ -81,7 +81,6 @@ if os.environ.get("DB_VENDOR") == "oracle":
         }
     }
 if os.environ.get("TRUST_PROXY") == "1":
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
 LANGUAGE_CODE = "zh-hant"

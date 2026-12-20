@@ -8,7 +8,9 @@ https://{$LAN_HOST}:8443 {
   tls internal
   header X-Content-Type-Options nosniff
   header Referrer-Policy same-origin
-  reverse_proxy web:8000
+  reverse_proxy web:8000 {
+    header_up X-Folio-Proto {scheme}
+  }
 }
 https://{$LAN_HOST}:8444 {
   tls internal

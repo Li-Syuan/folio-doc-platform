@@ -15,6 +15,8 @@
 
 ## 金鑰與 CA
 
+內網版使用隨專案提供的 Caddy 閘道。更新舊站時，請於網頁服務就緒後執行 `docker compose -f compose.yaml -f compose.lan.yaml restart gateway` 載入新的 Caddyfile。直接使用 HTTP 只會顯示其餘設定，不會顯示金鑰欄位。
+
 後台輸入的金鑰以 Fernet 加密，綁定端點及金鑰版本，存於 `agent_keys` 專用卷，與資料庫設定分開。金鑰衍生自部署站的 `DJANGO_SECRET_KEY`。測試容器不掛載此卷。作業系統及 Docker 管理權限仍須管制。請另行保管原始金鑰，工作區 ZIP 不含它。輪替、移除、換主機、還原舊設定或更換 Django 密鑰後，可能需重新輸入。舊設定不會復原已刪除的金鑰。
 
 **選用的主機設定**。若公司要求固定可用端點或採主機注入金鑰，僅在主機 `data/agent.env` 設置下列項目。該檔由 agent-worker 單獨讀取，不要把金鑰放到通用 `.env` 或 Git。
