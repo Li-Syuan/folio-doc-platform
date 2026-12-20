@@ -17,7 +17,7 @@ from django.views.decorators.http import require_POST
 from documents.models import Audit, Document, Grant
 from documents.services import allowed, require, visible
 
-from . import previews, routing, rules, services
+from . import governance, previews, routing, rules, services
 from .dxl import parse_dxl
 from .models import Attachment, Delegation, DxlImport, FormRecord, FormTemplate
 
@@ -90,7 +90,10 @@ def tasks(request):
 @require_POST
 @api
 def simulate(request):
-    if not request.user.has_perm("workflows.add_formtemplate"):
+    if not (
+        request.user.has_perm("workflows.add_formtemplate")
+        or "design" in governance.capabilities(request.user)
+    ):
         raise PermissionDenied
     body = json.loads(request.body)
     if not isinstance(body, dict) or not isinstance(body.get("values"), dict):
@@ -104,11 +107,24 @@ def simulate(request):
     rules.computed(definition, values, active)
     calculated = {k: values[k] for k, f in active.items() if f.get("formula")}
     try:
-        route = [
-            s["name"]
-            for s in definition.get("stages", [])
+        selected = [
+            (i, s)
+            for i, s in enumerate(definition.get("stages", []), 1)
             if rules.matches(s, active, values)
         ]
+        route = [stage["name"] for _, stage in selected]
+        if body.get("department"):
+            resolved = governance.resolve(selected, int(body["department"]))
+            names = dict(
+                User.objects.filter(is_active=True).values_list("pk", "username")
+            )
+            route = [
+                s["name"]
+                + "（"
+                + "、".join(names.get(uid, "帳號已停用") for uid in s["reviewers"])
+                + "）"
+                for _, s in resolved
+            ]
     except ValidationError as exc:
         return JsonResponse({"calculated": calculated, "message": exc.messages[0]})
     return JsonResponse(
@@ -197,7 +213,10 @@ def delegations(request):
 
 @login_required
 def template_new(request, template_id=None):
-    if not request.user.has_perm("workflows.add_formtemplate"):
+    if not (
+        request.user.has_perm("workflows.add_formtemplate")
+        or "design" in governance.capabilities(request.user)
+    ):
         raise PermissionDenied
     source = get_object_or_404(FormTemplate, pk=template_id) if template_id else None
     editions = (
@@ -253,6 +272,7 @@ def template_new(request, template_id=None):
         "forms/template.html",
         {
             "source": source,
+            "departments": Group.objects.order_by("name"),
             "staff_choices": list(
                 User.objects.filter(is_active=True)
                 .order_by("username")

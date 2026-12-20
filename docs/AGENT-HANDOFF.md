@@ -4,6 +4,10 @@
 
 先讀 [需求基準](REQUIREMENTS.md)、[表單與附件](FORMS.md)、[Oracle 與內網](ORACLE-LAN.md)。目前 AI 僅協助檢索回答；公司 agent 的 OAuth／服務身分整合仍是下一階段，不應把 admin 密碼交給 agent。
 
+## 維護提案
+
+見[系統管理操作手冊](CONTROL.md)第六節。一般提案帳號必須同時取得維護提案角色與模組授權。透過 `/admin/control/?tab=agents` 的表單提交，沿用 session 和 CSRF。測試對象為伺服器現行版本，提案須由另一位管理員審查與匯出，再在獨立開發環境套用重測。平台不會自動推送、部署或對外傳輸程式碼。
+
 ## 現有 HTTP 契約
 
 API 與使用者介面共用 session、CSRF、權限與 Oracle 交易。POST JSON 需要登入 session、頁面的 CSRF token 及 `X-CSRFToken`。尚無可供外部正式使用的 bearer token／SSO。

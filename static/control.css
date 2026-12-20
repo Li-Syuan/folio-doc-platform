@@ -1,0 +1,208 @@
+.control {
+  --accent: #1f6956;
+  --dark: #163f33;
+  --pale: #e7f4ed;
+  color: #203f37;
+  overflow-wrap: anywhere;
+}
+.control h1,
+.control h2,
+.control h3 {
+  line-height: 1.45;
+  margin: 6px 0 14px;
+}
+.control h2 {
+  font-size: 22px;
+}
+.control h3 {
+  font-size: 17px;
+}
+.control p,
+.control small {
+  color: #5c746d;
+  line-height: 1.8;
+}
+.control small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.ctl-header,
+.ctl-actions,
+.ctl-line,
+.ctl-flow,
+.ctl-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+}
+.ctl-header {
+  justify-content: space-between;
+}
+.ctl-flow {
+  gap: 7px;
+  margin: 12px 0 20px;
+}
+.ctl-tag,
+.ctl-flow span {
+  padding: 5px 10px;
+  font-size: 13px;
+  background: var(--pale);
+  color: var(--dark);
+  border-radius: 7px;
+}
+.ctl-tabs {
+  border-bottom: 1px solid #d2dfdb;
+  margin: 16px 0 25px;
+  gap: 4px 24px;
+}
+.control a,
+.control summary {
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.control a:hover,
+.control summary:hover {
+  text-decoration: underline;
+}
+.ctl-tabs a,
+.ctl-actions a {
+  padding: 10px 0;
+  color: #526861;
+  border-bottom: 3px solid transparent;
+}
+.control a[aria-current] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.control article {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 14px;
+  padding: 22px;
+  min-width: 0;
+  margin-bottom: 17px;
+}
+.ctl-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+}
+.control form > label,
+.ctl-grid label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+  margin-bottom: 14px;
+  color: #39564e;
+}
+.control select,
+.control textarea,
+.control input:not([type="checkbox"]) {
+  color: var(--ink);
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #c6d7d0;
+  border-radius: 7px;
+  padding: 9px 11px;
+  font-weight: 400;
+  background: #fff;
+}
+.control input[type="checkbox"] {
+  width: auto;
+  accent-color: var(--accent);
+}
+.control fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 14px 0;
+  max-height: 200px;
+  overflow: auto;
+  min-width: 0;
+}
+.control fieldset label {
+  display: inline-flex;
+  align-items: center;
+  margin: 5px 20px 5px 0;
+  gap: 5px;
+}
+.control button,
+.control a.ctl-primary {
+  background: var(--accent);
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 15px;
+  font-weight: 600;
+  margin: 2px 0;
+}
+.control button.secondary {
+  background: #f0f4f2;
+  color: #385d53;
+}
+.control button.danger {
+  background: #9b4326;
+}
+.control button:hover {
+  filter: brightness(0.92);
+}
+.ctl-unit {
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.control details {
+  padding: 9px 0;
+}
+.control details form {
+  padding-top: 14px;
+}
+.control .ctl-warn,
+.control .ctl-success {
+  border-radius: 8px;
+  background: #fff0e3;
+  color: #8f411f;
+  padding: 13px;
+}
+.control .ctl-success {
+  background: var(--pale);
+  color: var(--dark);
+}
+.control pre {
+  padding: 16px;
+  max-height: 400px;
+  overflow: auto;
+  background: #153d36;
+  color: #e5fff3;
+  border-radius: 8px;
+}
+.ctl-scroll {
+  overflow: auto;
+}
+.control table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+.control th,
+.control td {
+  text-align: left;
+  padding: 11px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.control td {
+  color: var(--accent);
+}
+@media (max-width: 900px) {
+  .ctl-grid {
+    grid-template-columns: 1fr;
+  }
+  .control article {
+    padding: 15px;
+  }
+  .ctl-tabs {
+    gap: 5px 14px;
+  }
+}

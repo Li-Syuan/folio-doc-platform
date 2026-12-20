@@ -5,6 +5,47 @@ from django.db import models
 from django.utils import timezone
 
 
+class ControlRevision(models.Model):
+    scope = models.CharField(max_length=20)
+    number = models.PositiveIntegerField()
+    payload = models.JSONField(default=dict)
+    actor = models.CharField(max_length=150)
+    reason = models.CharField(max_length=200)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=["scope", "number"], name="control_revision_no"
+            ),
+        )
+
+
+class Departure(models.Model):
+    former = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    successor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="successions"
+    )
+    actor = models.CharField(max_length=150)
+    report = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AgentRequest(models.Model):
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    path = models.CharField(max_length=140)
+    summary = models.CharField(max_length=200)
+    suite = models.CharField(max_length=25)
+    baseline = models.CharField(max_length=64)
+    patch = models.TextField(blank=True)
+    state = models.CharField(max_length=20, default="queued", db_index=True)
+    result = models.CharField(max_length=200, blank=True)
+    reviewer = models.CharField(max_length=150, blank=True)
+    note = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class FormTemplate(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=180)

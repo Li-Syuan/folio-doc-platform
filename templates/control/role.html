@@ -1,0 +1,7 @@
+<form method="post">{% include "control/edit.html" %}
+<label>角色名稱<input name="key" required maxlength="70" value="{{ name }}" {% if role %}readonly{% endif %}></label>
+{% if not role %}<input type="hidden" name="new" value="1">{% endif %}
+<fieldset><legend>開放功能</legend>{% for key,label in rights.items %}<label><input name="caps" type="checkbox" value="{{ key }}" {% if key in role.caps %}checked{% endif %}> {{ label }}</label>{% endfor %}</fieldset>
+<fieldset><legend>指派帳號</legend>{% for person in people %}<label><input name="members" type="checkbox" value="{{ person.pk }}" {% if person.pk in role.members %}checked{% endif %}> {{ person.username }}</label>{% endfor %}</fieldset>
+<button>儲存角色</button> {% if role %}<button class="secondary" name="remove" value="1">移除角色</button>{% endif %}
+</form>

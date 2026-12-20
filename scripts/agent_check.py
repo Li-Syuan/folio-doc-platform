@@ -12,7 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = {
     "quick": (),
-    "admin": ("workflows.test_operations",),
+    "admin": ("workflows.test_operations", "workflows.test_governance"),
+    "control": ("workflows.test_governance",),
     "routing": ("workflows.test_routing",),
     "forms": ("workflows",),
     "documents": ("documents",),

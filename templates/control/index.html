@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}系統管理 · Folio{% endblock %}
+{% block breadcrumb %}管理 / 系統管理{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/control.css">{% endblock %}
+{% block content %}
+<section class="control">
+  <div class="ctl-header">
+    <div><div class="eyebrow">ADMINISTRATION</div><h1>系統管理</h1></div>
+    {% if user.is_superuser %}
+    <div class="ctl-actions"><a href="/admin/auth/user/">帳號</a><a href="/admin/auth/group/">部門與成員</a>
+      <a href="{% url 'operations' %}">營運中心</a><a href="{% url 'maintenance' %}">備份與排程 ↗</a></div>
+    {% endif %}
+  </div>
+  <div class="ctl-tabs">
+  {% for key,label in tabs.items %}<a href="?tab={{ key }}" {% if key == tab %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  </div>
+  {% for message in messages %}<p class="ctl-success" role="status">{{ message }}</p>{% endfor %}
+  {% if tab == "org" %}{% include "control/org.html" %}
+  {% elif tab == "roles" %}{% include "control/roles.html" %}
+  {% elif tab == "flows" %}
+    <div class="ctl-header"><h2>流程設計器</h2><a class="ctl-primary" href="{% url 'form-template' %}#routing">＋ 新增表單與流程</a></div>
+    <p>拖曳節點調整順序，點選關卡編輯條件與簽核人。可依開單部門尋找主管，發布後只影響新開單的流程定義。</p>
+    <div class="ctl-grid">
+    {% for t in templates %}<article><h3>{{ t.name }} <small>v{{ t.version }}</small></h3>
+      <div class="ctl-flow">{% for s in t.definition.stages %}<span>{{ s.name }}{% if s.when %} · 條件{% endif %}{% if s.manager %} · 主管{% endif %}</span>{% if not forloop.last %}→{% endif %}{% empty %}開單人指定依序簽核{% endfor %}</div>
+      <a href="{% url 'form-design' t.pk %}#routing">編輯流程 →</a></article>
+    {% endfor %}
+    </div>
+  {% elif tab == "transfer" %}{% include "control/transfer.html" %}
+  {% elif tab == "versions" %}{% include "control/versions.html" %}
+  {% elif tab == "agents" %}{% include "control/agents.html" %}{% endif %}
+</section>
+{% endblock %}

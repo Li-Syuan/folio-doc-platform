@@ -11,7 +11,7 @@
 <label>表單名稱<input name="name" id="form-name" required maxlength="180" placeholder="例如，製程異常通報" value="{{ source.name|default:'' }}" {% if source %}readonly{% endif %}></label>
 <span>{% if source %}以 v{{ source.version }} 為基礎發布新版，原有單據保留原版型。{% else %}發布後即可開單，試填內容不會儲存。{% endif %}</span></form>
 <div id="feedback" role="alert" hidden></div>
-<link rel="stylesheet" href="/static/flow.css">
+<link rel="stylesheet" href="/static/flow.css?v=2">
 <div class="flow-nav"><a href="#studio">欄位與公式</a><a href="#routing">簽核流程與催簽</a><a href="#mapping">跨表單帶入</a>{% if user.is_superuser %}<a href="{% url 'form-delegations' %}" target="_blank">代理人管理 ↗</a>{% endif %}</div>
 <div id="studio"></div>
 <div class="studio-layout">
@@ -37,6 +37,9 @@
 <section class="sheet flow-panel" id="routing">
 <div class="studio-top"><h3>簽核流程與催簽</h3><button class="button primary" id="add-stage">＋ 新增關卡</button></div>
 <p class="note">依序執行符合條件的關卡。同關勾選多人即為平行會簽，全員核准才進下一關，任一退回即停止。至少保留一個無條件關卡。時間從輪到該關開始計算。</p>
+<p>拖曳節點調整順序，點選節點跳到設定。也可以用上移、下移。加入主管後，於送審時依單據部門決定簽核人。</p>
+<label>試算用部門<select id="trial-unit"><option value="">僅顯示關卡</option>{% for group in departments %}<option value="{{ group.pk }}">{{ group.name }}</option>{% endfor %}</select></label>
+<div id="route-map" aria-label="流程圖"></div>
 <div id="stages"></div>
 </section>
 <section class="sheet flow-panel" id="mapping">
@@ -47,5 +50,5 @@
 {{ staff_choices|json_script:"staff-data" }}
 {{ source_choices|json_script:"source-data" }}
 {{ definition|json_script:"initial" }}
-<script src="/static/flow.js"></script><script src="/static/studio.js?v=3"></script>
+<script src="/static/route-map.js"></script><script src="/static/flow.js?v=2"></script><script src="/static/studio.js?v=4"></script>
 {% endblock %}

@@ -7,7 +7,7 @@
 <div class="actions">
 {% if user.is_superuser %}<a class="button" href="{% url 'form-delegations' %}">代理人管理</a>{% endif %}
 {% if user.is_superuser %}<a class="button" href="{% url 'dxl-import' %}">匯入 Notes DXL</a>{% endif %}
-{% if perms.workflows.add_formtemplate %}<a class="button primary" href="{% url 'form-template' %}">＋ 新增表單</a>{% endif %}</div></div>
+{% if can_design %}<a class="button primary" href="{% url 'form-template' %}">＋ 新增表單</a>{% endif %}</div></div>
 <section class="sheet flow-panel"><div class="studio-top"><h3>我的待簽與催簽</h3><small>含代理任務 · 每 30 秒更新</small></div><div id="task-list" aria-live="polite">讀取中…</div></section>
 <div class="catalog">
 {% for t in templates %}
@@ -15,7 +15,7 @@
 <div class="studio-top"><span class="sheet-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/></svg></span><small>v{{ t.version }}　·　{{ t.definition.fields|length }} 欄</small></div>
 <h3>{{ t.name }}</h3><p>{{ t.definition.fields.0.label }}{% if t.definition.fields.1 %}、{{ t.definition.fields.1.label }}{% endif %}{% if t.definition.fields|length > 2 %}…{% endif %}</p>
 <div class="studio-top"><a class="button" data-template="{{ t.name }}" href="{% url 'form-create' t.pk %}">開單 ↗</a>
-{% if perms.workflows.add_formtemplate %}<a class="studio-link" href="{% url 'form-design' t.pk %}">設計表單</a>{% endif %}</div></article>
+{% if can_design %}<a class="studio-link" href="{% url 'form-design' t.pk %}">設計表單</a>{% endif %}</div></article>
 {% empty %}<p>請管理員先建立表單。</p>{% endfor %}</div>
 <section class="panel records"><div class="studio-top"><h3>單據工作台</h3><small>依最近更新排序 · 最多 200 筆</small></div>
 <table><thead><tr><th>單據</th><th>版型</th><th>狀態</th><th>版本</th><th>最近更新</th></tr></thead><tbody>

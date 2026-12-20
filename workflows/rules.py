@@ -134,7 +134,13 @@ def validate_rules(definition, fields, publishing=False):
         ):
             raise ValidationError("請填寫關卡名稱，最多 80 字")
         reviewers = stage.get("reviewers")
-        if not isinstance(reviewers, list) or not 1 <= len(reviewers) <= 30:
+        manager = stage.get("manager", "")
+        if manager not in ("", "unit", "parent"):
+            raise ValidationError("主管來源無效")
+        if (
+            not isinstance(reviewers, list)
+            or not 1 <= len(reviewers) + bool(manager) <= 30
+        ):
             raise ValidationError("每關需指定 1 至 30 位簽核人")
         for uid in reviewers:
             if type(uid) is not int or not 0 < uid < 2**63 or uid in users:

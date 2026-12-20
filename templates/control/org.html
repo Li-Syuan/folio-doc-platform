@@ -1,0 +1,33 @@
+<div class="ctl-header"><h2>部門與職位 <small>v{{ base }}</small></h2>{% if user.is_superuser %}<a href="/admin/auth/group/add/">＋ 建立部門 ↗</a>{% endif %}</div>
+<p>組織樹決定主管簽核路徑。職位用於通訊錄，群組成員與文件授權另行管理。</p>
+<div class="ctl-grid">
+  {% if user.is_superuser %}
+  <article><h3>設定部門</h3>
+    <form method="post">{% include "control/edit.html" %}<input type="hidden" name="kind" value="units">
+      <label>部門<select required name="key"><option value="">從既有群組選擇</option>{% for g in groups %}<option value="{{ g.pk }}">{{ g.name }}</option>{% endfor %}</select></label>
+      <label>上級部門<select name="parent"><option value="">最高層</option>{% for row in tree %}<option value="{{ row.key }}">{{ row.name }}</option>{% endfor %}</select></label>
+      <label>主管<select name="manager">{% include "control/people.html" %}</select></label>
+      <button>儲存完整部門設定</button>
+    </form>
+  </article>
+  <article><h3>指派主要職位</h3>
+    <form method="post">{% include "control/edit.html" %}<input type="hidden" name="kind" value="posts">
+      <label>成員<select required name="key">{% include "control/people.html" %}</select></label>
+      <label>部門<select required name="unit">{% for row in tree %}<option value="{{ row.key }}">{{ row.name }}</option>{% endfor %}</select></label>
+      <label>職稱<input required name="title" maxlength="80" placeholder="例如 品保工程師"></label>
+      <button>儲存職位</button>
+    </form>
+  </article>
+  {% endif %}
+</div>
+<article>
+  <h3>組織樹</h3>
+  {% for row in tree %}
+  <div class="ctl-unit">
+    <div class="ctl-header"><b>{{ row.indent }}↳　{{ row.name }}</b><span>主管　{{ row.manager }}</span>
+    {% if user.is_superuser %}<form method="post">{% include "control/edit.html" %}<input type="hidden" name="key" value="{{ row.key }}"><input type="hidden" name="kind" value="units"><button class="secondary" name="remove" value="1">移出組織樹</button></form>{% endif %}</div>
+    {% for id,name,title in row.posts %}<div class="ctl-line"><span>{{ row.indent }}　　{{ title }} · {{ name }}</span>
+      {% if user.is_superuser %}<form method="post">{% include "control/edit.html" %}<input type="hidden" name="key" value="{{ id }}"><input type="hidden" name="kind" value="posts"><button class="secondary" name="remove" value="1">移除職位</button></form>{% endif %}</div>{% endfor %}
+  </div>
+  {% empty %}<p>尚未建立組織樹。請先設定最高層部門。</p>{% endfor %}
+</article>

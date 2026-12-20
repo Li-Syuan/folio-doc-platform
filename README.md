@@ -2,6 +2,8 @@
 
 Notes/DXL forms and document management with Django, Oracle Free, ONLYOFFICE and Ollama.
 
+管理員從側欄開啟[系統管理](http://localhost:8000/admin/control/)，可以設定組織與主管、角色權限、拖曳式簽核流程、離職交接、設定版本回復與 Agent 維護提案。[操作手冊與權限說明](docs/CONTROL.md)
+
 **交給公司開發 agent 時，先給它 [README-AGENT.md](README-AGENT.md)**。裡面有小任務範本、程式位置、分區測試及失敗處理。維護程式不需要平台管理員密碼。
 
 超級管理員可以從側欄或 Django 後台進入[營運中心](docs/OPERATIONS.md)，查看待簽、逾期與權限異常，處理單格鎖定、核對表單稽核鏈及檢查備份狀態。

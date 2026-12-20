@@ -22,7 +22,7 @@ from django.views.decorators.http import require_GET, require_POST
 from documents.models import Document, Grant, MaintenanceJob
 from documents.services import visible
 
-from . import routing, services
+from . import governance, routing, services
 from .models import FormApproval, FormCell, FormEvent, FormRecord
 
 TABS = {
@@ -39,11 +39,6 @@ STATES = {
     "approved": "已核准",
     "rejected": "已退回",
 }
-
-
-def require_admin(user):
-    if not user.is_active or not user.is_superuser:
-        raise PermissionDenied
 
 
 def pending(documents):
@@ -127,9 +122,11 @@ def health(now):
 @require_GET
 @never_cache
 def dashboard(request):
-    require_admin(request.user)
+    caps = governance.capabilities(request.user)
     now = timezone.now()
-    tab = request.GET.get("tab", "tasks")
+    tab = request.GET.get("tab", "tasks" if "ops" in caps else "events")
+    if ("audit" if tab == "events" else "ops") not in caps:
+        raise PermissionDenied
     if tab not in TABS:
         raise Http404
     query = request.GET.get("q", "").strip()[:100]
@@ -219,8 +216,14 @@ def dashboard(request):
         "operations.html",
         {
             "tab": tab,
-            "tabs": TABS,
-            "cards": [(key, TABS[key], count) for key, count in counts],
+            "tabs": {
+                k: v
+                for k, v in TABS.items()
+                if ("audit" if k == "events" else "ops") in caps
+            },
+            "cards": [
+                (key, TABS[key], count) for key, count in counts if "ops" in caps
+            ],
             "page": page,
             "query": query,
             "status": status,
@@ -231,7 +234,7 @@ def dashboard(request):
             ),
             "scoped": scoped,
             "verification": verification,
-            **health(now),
+            **(health(now) if request.user.is_superuser else {}),
         },
     )
 
@@ -257,8 +260,9 @@ def release(record, target, confirmation, user, now):
 @require_POST
 @transaction.atomic
 def intervene(request, pk):
-    require_admin(request.user)
     action = request.POST.get("action")
+    governance.require(request.user, "ops")
+    governance.require(request.user, "release" if action == "release" else "remind")
     target = request.POST.get("target", "")
     if (
         action not in ("release", "remind")

@@ -6,18 +6,18 @@
 <section class="ops">
   <div class="op-line">
     <div><div class="eyebrow">OPERATIONS</div><h1>營運中心</h1></div>
-    <div class="op-links">
+    {% if user.is_superuser %}<div class="op-links"><a href="{% url 'control' %}">系統管理</a>
       <a href="/admin/auth/user/">帳號</a><a href="/admin/auth/group/">部門</a>
       <a href="{% url 'forms' %}">表單設計</a><a href="{% url 'form-delegations' %}">簽核代理</a>
       <a href="{% url 'maintenance' %}">備份與排程 ↗</a>
     </div>
-  </div>
-  <div class="op-health">
+  {% endif %}</div>
+  {% if user.is_superuser %}<div class="op-health">
     <span class="{% if not recent %}op-alert{% endif %}">● 排程{% if recent %}運作中{% elif tick %}超過 3 分鐘未更新{% else %}尚無心跳{% endif %}　{{ tick|date:"m/d H:i:s" }}</span>
     <span>上次備份成功　{{ backup.finished_at|date:"Y/m/d H:i"|default:"尚無成功任務" }}</span>
     {% if job.status == "failed" %}<a class="op-alert" href="{% url 'maintenance' %}">最近一次失敗，檢查紀錄 ↗</a>{% elif job.status == "pending" or job.status == "running" %}<span>備份處理中</span>{% endif %}
   </div>
-  {% for message in messages %}<p role="status" class="op-banner {{ message.tags }}">{{ message }}</p>{% endfor %}
+  {% endif %}{% for message in messages %}<p role="status" class="op-banner {{ message.tags }}">{{ message }}</p>{% endfor %}
   <div class="op-cards">
     {% for key,label,count in cards %}
       <a href="?tab={{ key }}&amp;department={{ department|urlencode }}" {% if key == tab %}aria-current="page"{% endif %}>
@@ -68,7 +68,7 @@
       <tr>
         {% if tab == "records" %}{% include "ops_title.html" with doc=row.document %}
         <td>{{ row.document.owner }}</td><td>{{ row.template.name }} v{{ row.template.version }}</td><td>{{ row.label }}</td>
-        <td>{{ row.document.updated_at|date:"Y/m/d H:i" }}</td><td><a href="?tab=events&amp;record={{ row.pk }}">稽核紀錄 →</a></td>
+        <td>{{ row.document.updated_at|date:"Y/m/d H:i" }}</td><td>{% if "audit" in caps %}<a href="?tab=events&amp;record={{ row.pk }}">稽核紀錄 →</a>{% else %}—{% endif %}</td>
         {% else %}
         {% include "ops_title.html" with doc=row.record.document %}
         {% if tab == "events" %}
@@ -76,19 +76,19 @@
         <td><a href="?tab=events&amp;record={{ row.record_id }}">{{ row.action }} #{{ row.pk }}</a></td><td>v{{ row.revision }}</td>
         {% elif tab == "locks" %}
         <td>{{ row.key }}</td><td>{{ row.lock_user }}</td><td>{{ row.last_activity|date:"m/d H:i:s" }}</td><td>{{ row.lock_until|date:"H:i:s" }}</td>
-        <td><details><summary>解除鎖定</summary>
+        <td>{% if "release" in caps %}<details><summary>解除鎖定</summary>
           <form method="post" action="{% url 'ops-action' row.record_id %}">{% csrf_token %}
             <input type="hidden" name="action" value="release"><input type="hidden" name="target" value="{{ row.pk }}">
             <input type="hidden" name="confirmation" value="{{ row.confirmation }}">
             <p>未儲存的修改可能遺失。<br>請先通知 {{ row.lock_user }}。</p><button>確認解除這一格</button>
           </form>
-        </details></td>
+        </details>{% else %}唯讀{% endif %}</td>
         {% else %}
         <td>{{ row.stage_name|default:row.position }}</td><td>{{ row.reviewer }}</td>
         <td {% if row.late %}class="op-alert"{% endif %}>{{ row.due_at|date:"Y/m/d H:i"|default:"無期限" }}</td><td>{{ row.reminders }} 次</td>
         <td>
           {% if not row.eligible %}<a class="op-alert" href="{% url 'admin:auth_user_change' row.reviewer_id %}">{% if not row.reviewer.is_active %}帳號停用{% else %}核對權限{% endif %} ↗</a>
-          {% elif row.ready %}
+          {% elif row.ready and "remind" in caps %}
           <form method="post" action="{% url 'ops-action' row.record_id %}">{% csrf_token %}
             <input type="hidden" name="action" value="remind"><input type="hidden" name="target" value="{{ row.pk }}">
             <button>站內催簽</button>

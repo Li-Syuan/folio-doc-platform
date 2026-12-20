@@ -49,7 +49,14 @@ class WorkspaceMiddleware:
                 status=503,
                 headers={"Retry-After": "10"},
             )
-        with lock(exclusive=False):
+        # Prevent concurrent requests creating work for a departing account
+        # between the final scope check and deactivation.
+        transfer = (
+            request.method == "POST"
+            and request.path_info == "/admin/control/"
+            and request.GET.get("tab") == "transfer"
+        )
+        with lock(exclusive=transfer):
             if flag.exists():
                 return HttpResponse("系統維護中，請稍後重新整理。", status=503)
             return self.get_response(request)

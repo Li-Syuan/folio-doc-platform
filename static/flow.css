@@ -110,3 +110,61 @@
 .flow-panel form {
   margin: 0;
 }
+#route-map {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px;
+  overflow: auto;
+  background: #f3f8f5;
+  border: 1px solid #d9e8df;
+  border-radius: 10px;
+  margin: 16px 0;
+}
+.route-group {
+  display: grid;
+  gap: 7px;
+  min-width: 160px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.route-node {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  color: #164e40;
+  background: white;
+  border: 1px solid #85ad9e;
+  cursor: grab;
+  border-radius: 9px;
+  max-width: 220px;
+}
+.route-node:hover,
+.route-node.route-over {
+  background: #e1f4eb;
+  box-shadow: 0 0 0 2px #25705d;
+}
+.route-node b,
+.route-start {
+  background: #dcefe6;
+  color: #185642;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.route-node b {
+  white-space: normal;
+}
+.route-condition,
+.route-bypass {
+  font-size: 12px;
+  background: #f8ecd5;
+  color: #795429;
+  border-radius: 6px;
+  padding: 5px;
+}
+.route-bypass {
+  background: transparent;
+  border-bottom: 1px dashed #b89a64;
+}

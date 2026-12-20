@@ -49,6 +49,9 @@ LABELS = [
     "workflows.delegation",
     "workflows.formevent",
     "workflows.attachment",
+    "workflows.controlrevision",
+    "workflows.departure",
+    "workflows.agentrequest",
 ]
 FILE_MODELS = {
     "documents.version": "file",
@@ -195,11 +198,13 @@ def validate_backup(name):
         manifest = json.loads(archive.read("manifest.json"))
         current_schema = schema()
         compatible = [current_schema]
-        # 0004 only adds nullable/defaulted fields and an empty delegation table.
-        if "workflows:0004_approval_routing" in current_schema:
-            compatible.append(
-                [x for x in current_schema if x != "workflows:0004_approval_routing"]
-            )
+        # Both revisions only add defaulted fields or new, initially empty tables.
+        for migration in (
+            "workflows:0005_governance",
+            "workflows:0004_approval_routing",
+        ):
+            if migration in compatible[-1]:
+                compatible.append([x for x in compatible[-1] if x != migration])
         if manifest.get("format") != 1 or manifest.get("schema") not in compatible:
             raise ValueError("Backup schema does not match this installation")
         hashes = manifest["sha256"]
@@ -292,6 +297,11 @@ def restore_backup(name):
                         lock_token=None,
                         lock_until=None,
                     )
+                elif record["model"] == "workflows.agentrequest":
+                    if record["fields"]["state"] in ("queued", "running", "ready"):
+                        record["fields"].update(
+                            state="cancelled", result="已還原備份，請重新提案"
+                        )
                 elif record["model"] == "documents.document":
                     record["fields"].update(
                         office_key=str(uuid.uuid4()),

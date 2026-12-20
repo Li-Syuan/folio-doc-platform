@@ -1,0 +1,1 @@
+<div class="ctl-actions">{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number revision=None %}">← 上一頁</a>{% endif %}{% if page.has_next %}<a href="{% querystring page=page.next_page_number revision=None %}">下一頁 →</a>{% endif %}</div>

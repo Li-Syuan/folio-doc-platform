@@ -1,0 +1,1 @@
+<option value="">選擇帳號</option>{% for person in people %}<option value="{{ person.pk }}" {% if person.pk == selected %}selected{% endif %}>{{ person.username }}</option>{% endfor %}

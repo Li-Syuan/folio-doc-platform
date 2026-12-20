@@ -1,0 +1,17 @@
+<h2>離職交接中心</h2>
+<article><h3>1　指定交接雙方</h3><p>交接所有權、未完成簽核、主管職責、指派欄位與草稿，保留原始歷史。接手人需先具備必要的閱讀與編輯權。</p>
+<form method="post">{% csrf_token %}<div class="ctl-grid">
+<label>離職帳號<select name="former" required>{% include "control/people.html" with selected=preview.former.pk %}</select></label>
+<label>接手帳號<select name="successor" required>{% include "control/people.html" with selected=preview.successor.pk %}</select></label></div>
+<button name="action" value="preview">預覽影響範圍</button></form></article>
+{% if preview %}
+<article><h3>2　核對 {{ preview.former }} → {{ preview.successor }}</h3>
+<div class="ctl-flow">{% for label,n in preview.report.items %}<span>{{ label }}　{{ n }}</span>{% endfor %}</div>
+<details><summary>涉及文件清單（{{ preview.docs|length }}）</summary>{% for doc in preview.docs %}<p>{{ doc.title }} · v{{ doc.revision }} · {{ doc.pk }}</p>{% endfor %}</details>
+{% for reason in preview.blockers %}<p class="ctl-warn">{{ reason }}</p>
+{% empty %}<form method="post">{% csrf_token %}
+<input type="hidden" name="former" value="{{ preview.former.pk }}"><input type="hidden" name="successor" value="{{ preview.successor.pk }}"><input type="hidden" name="proof" value="{{ preview.token }}">
+<p class="ctl-warn">將停用原帳號、移除授權與代理。職稱、角色及群組成員資格不會轉給接手人。未來固定簽核人會改由接手人負責。此操作無法透過設定版本回復。</p>
+<button class="danger" name="action" value="transfer">確認交接並停用 {{ preview.former }}</button>
+</form>{% endfor %}</article>{% endif %}
+<article><h3>近期交接紀錄</h3>{% for row in departures %}<details><summary>{{ row.former }} → {{ row.successor }} · {{ row.actor }} · {{ row.created_at|date:"Y/m/d H:i" }}</summary>{% for k,v in row.report.items %}<p>{{ k }}　{{ v }}</p>{% endfor %}</details>{% empty %}尚無交接{% endfor %}</article>

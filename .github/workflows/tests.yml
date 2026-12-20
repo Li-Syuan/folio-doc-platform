@@ -45,6 +45,7 @@ jobs:
       - run: node --check static/forms.js
       - run: node --check static/studio.js
       - run: node --check static/flow.js
+      - run: node --check static/route-map.js
       - run: node --check static/tasks.js
       - run: node --check static/protected-reader.js
   oracle:

@@ -1,0 +1,37 @@
+<h2>Agent 維護中心</h2>
+{% if user.is_superuser %}
+<article><h3>允許的模組與測試 <small>v{{ base }}</small></h3>
+<p>先在角色權限勾選「維護提案」，再指定該帳號的檔案範圍。超級管理員可提交所有模組，但不可核准自己的提案。</p>
+<form method="post">{% include "control/edit.html" %}
+<label>提案帳號<select required name="key">{% include "control/people.html" %}</select></label>
+<fieldset><legend>完整授權範圍</legend>{% for key,entry in modules.items %}<label><input name="modules" value="{{ key }}" type="checkbox"> {{ entry.0 }} · {{ key }}</label>{% endfor %}</fieldset>
+<button>儲存授權</button> <button name="remove" value="1" class="secondary">撤銷授權</button></form>
+{% for person,choices in profiles %}<p>{{ person }}　{{ choices|join:"、" }}</p>{% endfor %}</article>
+{% endif %}
+<article><h3>送出單檔提案或執行測試</h3>
+<p>排程器只測試目前已部署的版本。提案文字不會執行，審查通過後由管理員匯出修補檔，在獨立開發環境套用與重測。禁止填入密碼或真實單據。</p>
+{% for key,entry in available.items %}
+<details><summary>{{ entry.0 }} · {{ key }}</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="suite" value="{{ key }}">
+<label>目標檔案<select name="path">{% for path in entry.1 %}<option>{{ path }}</option>{% endfor %}</select></label>
+<label>任務摘要<input required name="summary" maxlength="200"></label>
+<div class="ctl-grid"><label>原文片段<textarea name="before" maxlength="8000" rows="5"></textarea></label>
+<label>替換內容<textarea name="after" maxlength="8000" rows="5"></textarea></label></div>
+<button name="action" value="propose">送出並測試</button>　兩欄留空只測試現行版本</form></details>
+{% empty %}尚未開放模組，請聯絡管理員。{% endfor %}</article>
+<div class="ctl-header"><h3>提案紀錄</h3><a href="?tab=agents">重新整理</a></div>
+{% for row in tickets %}<article>
+<div class="ctl-header"><strong>#{{ row.pk }}　{{ row.summary }}</strong><span class="ctl-tag">{{ row.label }}</span></div>
+<p>{{ row.author }} · {{ row.created_at|date:"Y/m/d H:i:s" }} · {{ row.path }} · {{ row.suite }} · {{ row.result }}</p>
+{% if row.patch %}<details><summary>檢視差異 · {{ row.baseline|slice:":12" }}</summary><pre>{{ row.patch }}</pre></details>{% endif %}
+{% if row.reviewer %}<p>審查人　{{ row.reviewer }} · {{ row.note }}</p>{% endif %}
+{% if user.is_superuser %}
+{% if row.state == "approved" and row.patch %}<a href="{% url 'agent-patch' row.pk %}">匯出已審核修補檔</a>
+{% elif row.state == "ready" or row.state == "failed" or row.state == "queued" or row.state == "running" %}
+<form method="post">{% csrf_token %}<input type="hidden" name="ticket" value="{{ row.pk }}">
+<label>審查意見<input name="note" maxlength="200" placeholder="退回時必填"></label>
+{% if row.state == "ready" and row.author_id != user.pk %}<button name="action" value="approve">核准</button>{% endif %}
+<button class="secondary" name="action" value="reject">退回</button></form>{% endif %}
+{% endif %}
+</article>{% empty %}<p>尚無提案</p>{% endfor %}
+{% include "control/pages.html" with page=tickets %}

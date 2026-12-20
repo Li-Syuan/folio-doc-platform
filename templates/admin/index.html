@@ -1,5 +1,6 @@
 {% extends "admin/index.html" %}
 {% block content %}
+{% if user.is_superuser %}<div class="module"><h2>平台設定</h2><p><a href="{% url 'control' %}">系統管理 · 組織、角色、流程、離職交接、版本與 Agent</a></p></div>{% endif %}
 {% if perms.workflows.add_formtemplate %}
 <div class="module">
   <table>

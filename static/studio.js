@@ -407,7 +407,11 @@
             "#publish input[name=csrfmiddlewaretoken]",
           ).value,
         },
-        body: JSON.stringify({ definition, values: data }),
+        body: JSON.stringify({
+          definition,
+          values: data,
+          department: $("trial-unit").value,
+        }),
       });
       const result = await response.json();
       if (requested !== trialRevision) return;

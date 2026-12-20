@@ -94,6 +94,9 @@ def prepare(record, user):
     values = dict(record.cells.values_list("key", "value"))
     active = active_fields(record.definition, values)
     selected = [(i, s) for i, s in enumerate(stages, 1) if matches(s, active, values)]
+    from .governance import resolve
+
+    selected = resolve(selected, record.document.department_id)
     people = {
         u.pk: u
         for u in User.objects.filter(

@@ -1,0 +1,9 @@
+<h2>系統設定版本</h2>
+<div class="ctl-actions">{% for key,label in scopes.items %}<a href="?tab=versions&amp;scope={{ key }}" {% if scope == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}<a href="?tab=flows">表單與流程歷史 ↗</a></div>
+<p>只回復選定類別。每次回復都會建立新版本，保留舊設定。表單流程請至設計器載入歷史版型再發布。</p>
+{% if item %}<article><h3>目前設定 → v{{ item.number }}</h3>
+{% if difference %}<pre>{{ difference }}</pre><form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ item.pk }}"><input type="hidden" name="proof" value="{{ proof }}"><input type="hidden" name="base" value="{{ base }}"><button name="action" value="restore">確認以此版本建立新版</button></form>
+{% else %}內容一致{% endif %}</article>{% endif %}
+<article>{% for row in entries %}<div class="ctl-header ctl-unit"><strong>v{{ row.number }}　{{ row.reason }}</strong><small>{{ row.actor }} · {{ row.created_at|date:"Y/m/d H:i:s" }}</small>
+<a href="?tab=versions&amp;scope={{ scope }}&amp;revision={{ row.pk }}">預覽差異 →</a></div>{% empty %}尚無異動{% endfor %}
+{% include "control/pages.html" with page=entries %}</article>

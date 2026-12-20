@@ -6,7 +6,7 @@
 {% if template.definition.lookup %}<label>帶入資料的來源單據<select name="source" required><option value="">請選擇同部門已核准單據</option>{% for s in sources %}<option value="{{ s.pk }}">{{ s.document.department.name }} · {{ s.document.title }} · v{{ s.document.revision }}</option>{% endfor %}</select></label><p>複製的欄位會由新單據的成員閱讀。請先確認授權範圍，帶入後再核對內容。</p>{% endif %}
 <div class="form-grid"><div><h3>共同填寫人</h3>{% for u in users %}<label class="check"><input type="checkbox" name="editors" value="{{ u.pk }}">{{ u.username }}</label>{% endfor %}</div>
 <div>{% if template.definition.stages %}<h3>依版型簽核</h3>{% for s in template.definition.stages %}<p>{{ forloop.counter }}. {{ s.name }} · {{ s.reviewers|length }} 人{% if s.when %} · 依條件{% endif %}</p>{% endfor %}
-<p>可能的簽核人有 {% for u in configured %}{{ u.username }} {% endfor %}。部門外的簽核人需要另授閱讀權，開單者不可簽核。</p>
+<p>固定簽核人 {% for u in configured %}{{ u.username }} {% empty %}無{% endfor %}。主管及離職交接人於送審時決定。部門外的簽核人需要另授閱讀權，開單者不可簽核。</p>
 <h3>額外授予閱讀權</h3>{% for u in users %}<label class="check"><input type="checkbox" name="readers" value="{{ u.pk }}">{{ u.username }}</label>{% endfor %}
 {% else %}<h3>簽核人</h3><p class="muted">依帳號順序逐一簽核，開單者不能核准自己的單據。</p>{% for u in users %}<label class="check"><input type="checkbox" name="reviewers" value="{{ u.pk }}">{{ u.username }}</label>{% endfor %}{% endif %}</div></div>
 <button class="button primary">建立單據</button></form>{% endblock %}

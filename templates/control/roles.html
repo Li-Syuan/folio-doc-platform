@@ -1,0 +1,9 @@
+<h2>角色權限矩陣 <small>v{{ base }}</small></h2>
+<p>一個帳號可以擁有多個角色，權限取聯集。查單、催簽、解鎖及稽核只適用於原本可閱讀的單據。全站設計權可發布版型。Django 原有權限仍然有效。</p>
+<article class="ctl-scroll">
+<table><thead><tr><th>角色</th>{% for name,label in rights.items %}<th>{{ label }}</th>{% endfor %}<th>人數</th></tr></thead><tbody>
+{% for name,role in roles.items %}<tr><td><a href="#role-{{ forloop.counter }}">{{ name }}</a></td>{% for key in rights %}<td>{% if key in role.caps %}✓{% else %}—{% endif %}</td>{% endfor %}<td>{{ role.members|length }}</td></tr>
+{% empty %}<tr><td colspan="9">尚未設定角色</td></tr>{% endfor %}
+</tbody></table></article>
+<article><h3>新增角色</h3>{% include "control/role.html" %}</article>
+{% for name,role in roles.items %}<article id="role-{{ forloop.counter }}"><details><summary>{{ name }} · 編輯成員與權限</summary>{% include "control/role.html" %}</details></article>{% endfor %}

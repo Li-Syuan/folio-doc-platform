@@ -320,6 +320,8 @@ def require_admin(user):
 @login_required
 def maintenance_page(request):
     require_admin(request.user)
+    from workflows import governance
+
     policy, _ = MaintenancePolicy.objects.get_or_create(pk=1)
     from django.conf import settings
 
@@ -334,6 +336,7 @@ def maintenance_page(request):
         "maintenance.html",
         {
             "policy": policy,
+            "policy_version": governance.current("policy")[0],
             "jobs": MaintenanceJob.objects.all()[:30],
             "backups": maintenance.list_backups(),
             "preview": maintenance.cleanup_drafts(policy.draft_days, dry_run=True),
@@ -358,18 +361,29 @@ def maintenance_policy(request):
         return HttpResponse(
             "備份間隔 1–168 小時，保留 2–100 份，草稿保留 7–365 天。", status=400
         )
-    MaintenancePolicy.objects.update_or_create(
-        pk=1,
-        defaults={
+    from workflows import governance
+
+    with transaction.atomic():
+        governance.lock_settings()
+        data = {
             "backup_hours": hours,
             "backup_keep": keep,
             "draft_days": days,
             "backup_enabled": request.POST.get("backup_enabled") == "on",
             "cleanup_enabled": request.POST.get("cleanup_enabled") == "on",
-            "next_backup_at": timezone.now(),
-            "next_cleanup_at": timezone.now(),
-        },
-    )
+        }
+        number, previous = governance.current("policy")
+        if previous != data or governance.initial("policy") != data:
+            try:
+                governance.publish(
+                    request.user,
+                    "policy",
+                    data,
+                    "調整備份與清理",
+                    request.POST.get("base", number),
+                )
+            except ValidationError as exc:
+                return HttpResponse(exc.messages[0], status=409)
     return redirect("maintenance")
 
 

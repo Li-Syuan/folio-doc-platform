@@ -48,6 +48,7 @@ function setupFlow(definition, changed) {
     }
     el.oninput = () => {
       obj[key] = type === "number" ? Number(el.value) : el.value;
+      graph();
       changed();
     };
     return el;
@@ -88,7 +89,15 @@ function setupFlow(definition, changed) {
       ...list.map((f) => [f.key, f.label + " · " + f.key]),
     ];
   }
+  function graph() {
+    routeMap(stages, staff, fields, () => {
+      changed();
+      render();
+    });
+  }
+  $("trial-unit").onchange = changed;
   function render() {
+    graph();
     const area = $("stages");
     area.replaceChildren();
     if (!stages.length)
@@ -99,15 +108,14 @@ function setupFlow(definition, changed) {
       const card = node("article", "", "flow-step");
       const top = node("div", "", "studio-top");
       const move = (n) => {
-        stages.splice(i, 1);
-        stages.splice(i + n, 0, s);
+        moveStage(stages, i, i + n);
       };
       top.append(
         node("strong", "關卡 " + (i + 1)),
         node(
           "span",
-          s.reviewers.length > 1
-            ? "平行會簽 · " + s.reviewers.length + " 人"
+          s.reviewers.length + Number(!!s.manager) > 1
+            ? "平行會簽 · " + (s.reviewers.length + Number(!!s.manager)) + " 人"
             : "指定簽核人",
           "flow-pill",
         ),
@@ -165,6 +173,22 @@ function setupFlow(definition, changed) {
           ),
         );
       }
+      grid.append(
+        label(
+          "自動加入主管",
+          select(
+            [
+              ["", "不加入"],
+              ["unit", "本部門主管"],
+              ["parent", "上級部門主管"],
+            ],
+            s.manager || "",
+            (value) => {
+              s.manager = value;
+            },
+          ),
+        ),
+      );
       const choices = node("div", "", "reviewer-options");
       for (const u of staff) {
         const box = node("input");
