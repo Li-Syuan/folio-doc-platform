@@ -7,7 +7,7 @@ services:
       ONLYOFFICE_PUBLIC_URL: "https://${LAN_HOST}:8444"
   gateway:
     image: caddy:2-alpine
-    ports: ["${LAN_BIND_IP:?Set LAN_BIND_IP}:8443:8443", "${LAN_BIND_IP}:8444:8444"]
+    ports: ["${LAN_BIND_IP:?Set LAN_BIND_IP}:8443:8443", "${LAN_BIND_IP}:8444:8444", "127.0.0.1:9443:9443"]
     environment:
       LAN_HOST: ${LAN_HOST}
     volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "gateway_data:/data", "gateway_config:/config"]

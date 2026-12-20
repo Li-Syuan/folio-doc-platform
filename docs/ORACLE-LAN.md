@@ -15,7 +15,7 @@ docker compose -f compose.yaml -f compose.lan.yaml up -d --build
 docker compose -f compose.yaml -f compose.lan.yaml ps
 ```
 
-平台 `https://<LAN_HOST>:8443`；保留的 Office 編輯器 `https://<LAN_HOST>:8444`。Caddy 使用內部 CA，並以 [default_sni](https://caddyserver.com/docs/caddyfile/options#default_sni) 支援未送 SNI 的 IP 客戶端。web 啟用 Secure cookies 與指定 CSRF origin。只綁 LAN_BIND_IP，勿設定路由器 port forwarding。資料庫、AI 與附件轉換器均不對 LAN 開 port。
+平台 `https://<LAN_HOST>:8443`；保留的 Office 編輯器 `https://<LAN_HOST>:8444`。Caddy 使用內部 CA，並以 [default_sni](https://caddyserver.com/docs/caddyfile/options#default_sni) 支援未送 SNI 的 IP 客戶端。web 啟用 Secure cookies 與指定 CSRF origin。內網連接埠只綁 LAN_BIND_IP，勿設定路由器 port forwarding。另有 [本機 HTTPS 後台](https://localhost:9443/admin/control/?tab=agents) 只綁 `127.0.0.1:9443`，沿用同一公開 CA，不需新增 9443 的防火牆規則。資料庫、AI 與附件轉換器均不對 LAN 開 port。
 
 目前測試主機為 `192.168.0.81`／Wi-Fi。防火牆必須由 Windows 管理員執行以下腳本；本次工具程序沒有作業系統管理員權限，新增規則被拒絕，不能當作已放行。主機直接連 8443 也被拒絕／拒連；目前只有容器私有路徑的 HTTPS 流程通過，尚未完成主機或實體客戶端的 LAN 驗收。
 
@@ -35,7 +35,7 @@ docker compose -f compose.yaml -f compose.lan.yaml cp gateway:/data/caddy/pki/au
 Get-FileHash data/lan/folio-root.crt -Algorithm SHA256
 ```
 
-由 IT 透過可信管道核對指紋，在測試客戶端安裝 CA，或換成公司 CA 簽發的憑證。不要略過瀏覽器憑證警告、使用 `verify=False`，也不要公開 CA 私鑰。主機上的 API 驗證可以僅對該請求指定 `verify='data/lan/folio-root.crt'`，不用改全系統信任。
+由 IT 透過可信管道核對指紋，在測試客戶端安裝 CA，或換成公司 CA 簽發的憑證。不要略過瀏覽器憑證警告、使用 `verify=False`，也不要公開 CA 私鑰。若瀏覽器顯示防毒軟體或企業 HTTPS 檢查服務的未受信任憑證，請勿輸入帳密或模型金鑰。請 IT 核對端點政策與信任鏈。使用 `verify='data/lan/folio-root.crt'` 只適用於實際收到本站 CA 所簽憑證的客戶端。
 
 第二台電腦應先執行 `Test-NetConnection 192.168.0.81 -Port 8443`，再以不同帳號登入。共同開同一單據，驗證同格互斥、不同格可存、手動斷線與重新取得、簽核失效重簽、附件到期拒絕及浮水印。單機多個 HTTP session 經 LAN IP 測試不能代替真正第二台電腦驗收。
 

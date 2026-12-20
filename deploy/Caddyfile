@@ -4,7 +4,7 @@
   default_sni {$LAN_HOST}
   skip_install_trust
 }
-https://{$LAN_HOST}:8443 {
+https://{$LAN_HOST}:8443, https://localhost:9443 {
   tls internal
   header X-Content-Type-Options nosniff
   header Referrer-Policy same-origin
